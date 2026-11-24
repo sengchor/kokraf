@@ -5,6 +5,9 @@ import { SlotAllocator } from './SlotAllocator.js';
 import { MeshRenderBuffer } from './MeshRenderBuffer.js';
 import { SharpUtils } from '../utils/SharpUtils.js';
 
+const _e1 = new THREE.Vector3();
+const _e2 = new THREE.Vector3();
+
 export class MeshRendererAdapter {
   static toBufferGeometry(meshData, options = {}) {
     const { mode = "auto", angle = 60, sharps = null } = options;
@@ -232,7 +235,7 @@ export class MeshRendererAdapter {
     renderBuffer.faceIdToBufferIndices.set(faceId, faceBufferIndices);
 
     const normal = computePlaneNormal(verts);
-    
+
     // Check for duplicate positions
     let hasDuplicatePositions = false;
     for (let i = 0; i < verts.length; i++) {
@@ -261,7 +264,7 @@ export class MeshRendererAdapter {
       // Use earcut if all positions are unique
       const flat = projectTo2D(verts, normal);
       tris = earcut(flat);
-      
+
       // Earcut fallback
       if (tris.length === 0) {
         for (let i = 1; i < verts.length - 1; i++) {
@@ -374,7 +377,7 @@ export class MeshRendererAdapter {
   static _growIndexBuffer(renderBuffer, geometry, additionalSlots) {
     const idxAttr = geometry.index;
     const newCount = idxAttr.count + additionalSlots;
-    
+
     const newIdx = new Uint32Array(newCount);
     newIdx.set(idxAttr.array);
     geometry.setIndex(new THREE.BufferAttribute(newIdx, 1));
@@ -399,7 +402,7 @@ export class MeshRendererAdapter {
         normals[bufferIdx * 3 + 2] = normal.z;
       }
     }
-    
+
     for (const v of meshData.vertices.values()) {
       if (v.faceIds.size > 0) continue;
       for (const bufferIdx of renderBuffer.vertexIdToBufferIndex.get(v.id) ?? []) {
@@ -413,101 +416,7 @@ export class MeshRendererAdapter {
   }
 
   static calculateSmoothNormalsMap(meshData, renderBuffer) {
-    const positions = [];
-    const indices = [];
-
-    const vertexIdToSharedIndex = new Map();
-    const sharedIndexToVertexId = new Map();
-    let currentIndex = 0;
-
-    // Build the strictly shared geometry arrays
-    for (let v of meshData.vertices.values()) {
-      positions.push(v.position.x, v.position.y, v.position.z);
-      vertexIdToSharedIndex.set(v.id, currentIndex);
-      sharedIndexToVertexId.set(currentIndex, v.id);
-      currentIndex++;
-    }
-
-    // Build indices
-    for (let f of meshData.faces.values()) {
-      let verts = f.vertexIds.map(id => meshData.vertices.get(id));
-
-      const normal = computePlaneNormal(verts);
-      const flatVertices = projectTo2D(verts, normal);
-      const triangulated = earcut(flatVertices);
-
-      for (let i = 0; i < triangulated.length; i += 3) {
-        const a = vertexIdToSharedIndex.get(verts[triangulated[i]].id);
-        const b = vertexIdToSharedIndex.get(verts[triangulated[i + 1]].id);
-        const c = vertexIdToSharedIndex.get(verts[triangulated[i + 2]].id);
-        indices.push(a, b, c);
-      }
-    }
-
-    // Let Three.js calculate the perfect smooth normals
-    const tmpGeo = new THREE.BufferGeometry();
-    tmpGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    tmpGeo.setIndex(indices);
-    tmpGeo.computeVertexNormals();
-    const computedNormals = tmpGeo.attributes.normal.array;
-
-    // Map the results back to the original Vertex IDs
-    const vertexNormalsMap = new Map();
-    for (let i = 0; i < currentIndex; i++) {
-      const vertexId = sharedIndexToVertexId.get(i);
-      vertexNormalsMap.set(vertexId, new THREE.Vector3(
-        computedNormals[i * 3],
-        computedNormals[(i * 3) + 1],
-        computedNormals[(i * 3) + 2]
-      ));
-    }
-
-    tmpGeo.dispose();
-
-    const capacity = renderBuffer.slotAllocator.capacity;
-    const paddedNormals = new Float32Array(capacity * 3);
-
-    for (const [bufferIdx, vertexId] of renderBuffer.bufferIndexToVertexId) {
-      const n = vertexNormalsMap.get(vertexId);
-      if (!n) continue;
-      paddedNormals[bufferIdx * 3] = n.x;
-      paddedNormals[bufferIdx * 3 + 1] = n.y;
-      paddedNormals[bufferIdx * 3 + 2] = n.z;
-    }
-
-    // Sharp edges: vertices on a sharp edge get one normal per smoothing group
-    // instead of one shared normal. Threshold = 180° so only sharp edges split.
-    const sharpKeys = SharpUtils.getSharpKeys(renderBuffer);
-    const sharpVertices = SharpUtils.getSharpVertices(renderBuffer);
-
-    if (sharpVertices.size > 0) {
-      const faceNormalCache = new Map();
-      const getFaceNormal = (fId) => {
-        let n = faceNormalCache.get(fId);
-        if (!n) {
-          const verts = meshData.faces.get(fId).vertexIds.map(id => meshData.vertices.get(id));
-          n = computePlaneNormal(verts);
-          faceNormalCache.set(fId, n);
-        }
-        return n;
-      };
-
-      for (const vId of sharpVertices) {
-        const vertex = meshData.vertices.get(vId);
-        if (!vertex) continue;
-        const faceIds = [...vertex.faceIds].filter(fId => meshData.faces.has(fId));
-        const cornerNormals = this._computeCornerNormals(
-          meshData, vId, faceIds, getFaceNormal, Math.PI, sharpKeys
-        );
-        this._forEachCornerSlot(meshData, renderBuffer, vId, cornerNormals, (bufferIdx, n) => {
-          paddedNormals[bufferIdx * 3] = n.x;
-          paddedNormals[bufferIdx * 3 + 1] = n.y;
-          paddedNormals[bufferIdx * 3 + 2] = n.z;
-        });
-      }
-    }
-
-    return paddedNormals;
+    return this.calculateAngleBasedNormalsMap(meshData, renderBuffer, 180);
   }
 
   static calculateAngleBasedNormalsMap(meshData, renderBuffer, angleDegree = renderBuffer.normalAngle ?? 60) {
@@ -589,18 +498,7 @@ export class MeshRendererAdapter {
       faceNormals.set(fId, n);
     }
 
-    const onSharpEdge = SharpUtils.getSharpVertices(renderBuffer).has(vertexId);
-
-    if (mode === 'smooth' && !onSharpEdge) {
-      // One shared normal for every copy of the vertex
-      const sum = new THREE.Vector3();
-      for (const n of faceNormals.values()) sum.add(n);
-      if (sum.lengthSq() > 0) sum.normalize();
-
-      for (const bufferIdx of renderBuffer.vertexIdToBufferIndex.get(vertexId) ?? []) {
-        normalAttr.setXYZ(bufferIdx, sum.x, sum.y, sum.z);
-      }
-    } else if (mode === 'smooth' || mode === 'auto') {
+    if (mode === 'smooth' || mode === 'auto') {
       // Smoothing groups: smooth = split at sharp edges only (180°),
       // auto = split at sharp edges and at the angle threshold.
       const threshold = mode === 'smooth' ? Math.PI : THREE.MathUtils.degToRad(angle);
@@ -764,12 +662,12 @@ export class MeshRendererAdapter {
       }
     }
 
-    // Average face normals per group
     const groupSums = new Map();
     faces.forEach((fId, i) => {
       const root = find(i);
       if (!groupSums.has(root)) groupSums.set(root, new THREE.Vector3());
-      groupSums.get(root).add(getFaceNormal(fId));
+      const w = this._cornerAngle(meshData, fId, vertexId);
+      groupSums.get(root).addScaledVector(getFaceNormal(fId), w > 1e-8 ? w : 1e-8);
     });
     for (const sum of groupSums.values()) {
       if (sum.lengthSq() > 0) sum.normalize();
@@ -777,5 +675,21 @@ export class MeshRendererAdapter {
 
     faces.forEach((fId, i) => result.set(fId, groupSums.get(find(i))));
     return result;
+  }
+
+  // Interior angle of a face's corner at vertexId (radians)
+  static _cornerAngle(meshData, faceId, vertexId) {
+    const ids = meshData.faces.get(faceId).vertexIds;
+    const n = ids.length;
+    const c = ids.indexOf(vertexId);
+    if (c === -1 || n < 3) return 0;
+
+    const p = meshData.vertices.get(vertexId).position;
+    _e1.subVectors(meshData.vertices.get(ids[(c + n - 1) % n]).position, p);
+    _e2.subVectors(meshData.vertices.get(ids[(c + 1) % n]).position, p);
+
+    const lenSq = _e1.lengthSq() * _e2.lengthSq();
+    if (lenSq === 0) return 0;
+    return Math.acos(THREE.MathUtils.clamp(_e1.dot(_e2) / Math.sqrt(lenSq), -1, 1));
   }
 }
