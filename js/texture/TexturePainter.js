@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { AutoUVUnwrap } from '../uv/AutoUVUnwrap.js';
 import { ProjectionPainter } from './ProjectionPainter.js';
-import { AddObjectCommand } from '../commands/AddObjectCommand.js';
 import { PaintStrokeCommand } from '../commands/PaintStrokeCommand.js';
 import { SwitchPaintMapCommand } from '../commands/SwitchPaintMapCommand.js';
 import { SetUVsCommand } from '../commands/SetUVsCommand.js';
@@ -9,6 +8,7 @@ import { GPUDepthReader } from '../utils/GPUDepthReader.js';
 import { PaintTool } from './PaintTool.js';
 import { EraseTool } from './EraseTool.js';
 import { FillTool } from './FillTool.js';
+import { TileRecorder } from './PaintTiles.js';
 
 const COLOR_TYPE_BY_MAP = {
   map: 'rgb',
@@ -48,7 +48,7 @@ export class TexturePainter {
     this.projectionPainter = null;
     this._resolution = 1024;
 
-    this._strokeBefore = null;
+    this._strokeRecorder = null;
     this._strokeTouched = false;
     this._activeTouchPointers = new Set();
     this._pendingTouchId = null;
@@ -613,12 +613,14 @@ export class TexturePainter {
       this.lastHit = null;
       this._domElement.releasePointerCapture(event.pointerId);
 
-      if (this._strokeTouched && this._strokeBefore) {
-        const _strokeAfter = this.paintCtx.getImageData(0, 0, this.paintCanvas.width, this.paintCanvas.height);
-        this.editor.execute(new PaintStrokeCommand(this.editor, this.object, this.paintMap, this._strokeBefore, _strokeAfter));
+      if (this._strokeTouched && this._strokeRecorder) {
+        const tiles = this._strokeRecorder.finish(this.projectionPainter.imageData.data);
+        if (tiles.length) {
+          const { width, height } = this.paintCanvas;
+          this.editor.execute(new PaintStrokeCommand(this.editor, this.object, this.paintMap, tiles, width, height));
+        }
       }
     } finally {
-      this._strokeBefore = null;
       this._strokeTouched = false;
       this.signals.transformDragEnded.dispatch('paint');
     }
@@ -642,9 +644,15 @@ export class TexturePainter {
   }
 
   _cancelTouchPaint() {
+    if (this._strokeRecorder && this._strokeTouched) {
+      const img = this.projectionPainter.imageData;
+      this._strokeRecorder.revert(img.data);
+      this.paintCtx.putImageData(img, 0, 0);
+      this.texture.needsUpdate = true;
+    }
+    this._strokeRecorder = null;
     this.isPainting = false;
     this.lastHit = null;
-    this._strokeBefore = null;
     this._strokeTouched = false;
     this._pendingTouchId = null;
     this.signals.transformDragEnded.dispatch('paint');
@@ -681,7 +689,7 @@ export class TexturePainter {
     const scene = this.editor.sceneManager.mainScene;
     this.depthReader.updateDepthBuffer(scene, camera);
 
-    this._strokeBefore = this.paintCtx.getImageData(0, 0, this.paintCanvas.width, this.paintCanvas.height);
+    this._strokeRecorder = new TileRecorder(this.paintCanvas.width, this.paintCanvas.height);
     this._strokeTouched = false;
 
     this.lastHit = hit;
@@ -711,6 +719,7 @@ export class TexturePainter {
         depthReader: this.depthReader,
         worldQueryRadius,
       },
+      recorder: this._strokeRecorder,
     };
 
     const touched = this.projectionPainter.paintDab(paintContext);
@@ -742,23 +751,19 @@ export class TexturePainter {
     const coord = this.projectionPainter.hitToCanvasCoord(hit.point);
     if (!coord || coord.islandId === undefined) return;
 
-    const { width, height } = this.paintCanvas;
-    const before = this.paintCtx.getImageData(0, 0, width, height);
-    const working = new ImageData(new Uint8ClampedArray(before.data), width, height);
+    const img = this.projectionPainter.imageData;
+    const { width, height } = img;
+    const before = new ImageData(new Uint8ClampedArray(img.data), width, height);
 
-    const rgb = this.tool._hexToRGB(this.color);
-    const rgba = [...rgb, Math.round(this.opacity * 255)];
-    const tolerance = this.hardness * 0.3;
-
+    const rgba = [...this.tool._hexToRGB(this.color), Math.round(this.opacity * 255)];
     const islandMaskData = this.projectionPainter.generateIslandMask(coord.islandId, width, height);
 
-    const touched = this.tool.fill(working, coord, rgba, islandMaskData, tolerance);
-    if (!touched) return;
+    if (!this.tool.fill(img, coord, rgba, islandMaskData, this.hardness * 0.3)) return;
 
-    this.paintCtx.putImageData(working, 0, 0);
-    this.texture.needsUpdate = true;
+    const tiles = TileRecorder.diff(before, img);
+    if (!tiles.length) return;
 
-    this.editor.execute(new PaintStrokeCommand(this.editor, this.object, this.paintMap, before, working));
+    this.editor.execute(new PaintStrokeCommand(this.editor, this.object, this.paintMap, tiles, width, height));
   }
 
   _ensureDefaultLight() {

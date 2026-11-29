@@ -94,14 +94,25 @@ export class GPUDepthReader {
 
   isPointVisible(position, camera) {
     // Get NDC coordinates to find the correct pixel
-    const _proj = position.clone().project(camera);
-    
-    if (_proj.x < -1 || _proj.x > 1 || _proj.y < -1 || _proj.y > 1 || _proj.z > 1 || _proj.z < -1) {
+    _proj.copy(position).project(camera);
+
+    // Transform the test point into view space
+    _viewPos.copy(position).applyMatrix4(camera.matrixWorldInverse);
+
+    return this.isVisibleNDC(_proj.x, _proj.y, _proj.z, -_viewPos.z, camera);
+  }
+
+  /**
+   * Same test as isPointVisible, for callers that already have the point's
+   * NDC coordinates and view-space depth (positive distance along the view axis).
+   */
+  isVisibleNDC(ndcX, ndcY, ndcZ, testViewZ, camera) {
+    if (ndcX < -1 || ndcX > 1 || ndcY < -1 || ndcY > 1 || ndcZ > 1 || ndcZ < -1) {
       return false; // Point is outside the frustum
     }
 
-    const x = Math.floor((_proj.x + 1) * this.width / 2);
-    const y = Math.floor((_proj.y + 1) * this.height / 2);
+    const x = Math.floor((ndcX + 1) * this.width / 2);
+    const y = Math.floor((ndcY + 1) * this.height / 2);
     const index = (y * this.width + x) * 4;
 
     // Unpack to normalized linear depth [0, 1]
@@ -114,10 +125,6 @@ export class GPUDepthReader {
 
     // Convert GPU depth back to absolute view-space distance
     const gpuViewZ = normalizedDepth * (camera.far - camera.near) + camera.near;
-
-    // Transform the test point into view space
-    _viewPos.copy(position).applyMatrix4(camera.matrixWorldInverse);
-    const testViewZ = -_viewPos.z;
 
     // Direct 1D comparison
     // Epsilon may need slight tuning depending on your scene scale
