@@ -1,6 +1,7 @@
 import { SwitchModeCommand } from '../commands/SwitchModeCommand.js';
 import { SetEditSelectionCommand } from '../commands/SetEditSelectionCommand.js';
 import { SequentialMultiCommand } from '../commands/SequentialMultiCommand.js';
+import { SetUVsCommand } from '../commands/SetUVsCommand.js';
 import { TexturePainter } from '../texture/TexturePainter.js';
  
 export const MODES = {
@@ -23,8 +24,27 @@ export default class ModeManager {
     this.savedPaintMap = 'map';
  
     this._paintAttachToken = 0;
- 
+
+    // Async paint-mode preparation (UV unwrap) in flight
+    this._switchToken = 0;
+    this._pendingPaint = null;
+
     this.signals.emptyScene.add(() => this.reset());
+  }
+
+  _getPainter() {
+    if (!this.texturePainter) {
+      this.texturePainter = new TexturePainter(this.editor);
+    }
+    return this.texturePainter;
+  }
+
+  _cancelPendingSwitch() {
+    this._switchToken++;
+    if (this._pendingPaint) {
+      this._pendingPaint = null;
+      this.texturePainter?.clearPrepared();
+    }
   }
 
   get paintMap() {
@@ -79,6 +99,11 @@ export default class ModeManager {
       return { ok: true, object: this.editSelection.editedObject, reason: null };
     }
 
+    // Already unwrapping for paint mode, ignore repeated requests
+    if (newMode === 'paint' && this._pendingPaint) {
+      return { ok: true, object: this._pendingPaint.object, reason: null };
+    }
+
     const result = this.canEnter(newMode);
     if (!result.ok) {
       alert(result.reason);
@@ -90,14 +115,13 @@ export default class ModeManager {
     return result;
   }
 
-  switchTo(newMode, object = null) {
+  async switchTo(newMode, object = null) {
     const def = MODES[newMode];
     if (!def) throw new Error(`Unknown mode: ${newMode}`);
 
     if (!def.requiresMesh) {
       if (this.currentMode === newMode) return false;
-      this._executeSwitch(this.editSelection.editedObject, newMode);
-      return true;
+      return this._executeSwitch(this.editSelection.editedObject, newMode);
     }
 
     if (!this.isValidMesh(object)) {
@@ -109,11 +133,57 @@ export default class ModeManager {
       return false;
     }
 
-    this._executeSwitch(object, newMode);
-    return true;
+    return this._executeSwitch(object, newMode);
   }
 
   _executeSwitch(object, newMode) {
+    this._cancelPendingSwitch();
+    const token = this._switchToken;
+
+    if (newMode === 'paint') {
+      return this._executePaintSwitch(object, token);
+    }
+
+    this._commitSwitch(object, newMode);
+    return Promise.resolve(true);
+  }
+
+  async _executePaintSwitch(object, token) {
+    const painter = this._getPainter();
+    this._pendingPaint = { object, token };
+
+    let prep;
+    try {
+      prep = await painter.preparePaint(object);
+    } catch (err) {
+      if (token === this._switchToken) {
+        this._pendingPaint = null;
+        alert(err.message);
+      }
+      return false;
+    }
+
+    // Another switch / reset / load happened, or the object was deleted while unwrapping
+    if (token !== this._switchToken || !this.editor.objectByUuid(object.uuid)) {
+      if (token === this._switchToken) this._pendingPaint = null;
+      painter.clearPrepared();
+      return false;
+    }
+
+    this._pendingPaint = null;
+
+    const extra = [];
+
+    if (prep.uvChange) {
+      const { newUVs, oldUVs } = prep.uvChange;
+      extra.push(() => new SetUVsCommand(this.editor, object, newUVs, oldUVs));
+    }
+
+    this._commitSwitch(object, 'paint', extra);
+    return true;
+  }
+
+  _commitSwitch(object, newMode, extraFactories = []) {
     const previousMode = this.currentMode;
     const paintMap = this.paintMap;
     const makeSwitch = () =>
@@ -127,16 +197,22 @@ export default class ModeManager {
       before.faceIds.length > 0
     );
 
-    if (!hasSelection) {
+    const factories = [];
+
+    if (hasSelection) {
+      const empty = { vertexIds: [], edgeIds: [], faceIds: [] };
+      factories.push(() => new SetEditSelectionCommand(this.editor, editedObject, empty, before));
+    }
+
+    factories.push(...extraFactories, makeSwitch);
+
+    if (factories.length === 1) {
       this.editor.execute(makeSwitch());
       return;
     }
 
-    const empty = { vertexIds: [], edgeIds: [], faceIds: [] };
     const multi = new SequentialMultiCommand(this.editor, 'Switch Mode');
-    
-    multi.add(() => new SetEditSelectionCommand(this.editor, editedObject, empty, before));
-    multi.add(makeSwitch);
+    for (const factory of factories) multi.add(factory);
 
     this.editor.execute(multi);
   }
@@ -166,6 +242,8 @@ export default class ModeManager {
   }
 
   reset() {
+    this._cancelPendingSwitch();
+
     this.editSelection.setSubSelectionMode('vertex');
     this.signals.subSelectionModeChanged.dispatch('vertex');
 
@@ -237,12 +315,8 @@ export default class ModeManager {
     this.editSelection.editedObject = object;
     this.editSelection.clearSelection();
 
-    if (!this.texturePainter) {
-      this.texturePainter = new TexturePainter(this.editor);
-    }
-
     const token = ++this._paintAttachToken;
-    const painter = this.texturePainter;
+    const painter = this._getPainter();
 
     painter.attach(object)
       .then(() => {
@@ -276,6 +350,8 @@ export default class ModeManager {
   }
 
   fromJSON(json) {
+    this._cancelPendingSwitch();
+
     if (!json) {
       this.setMode('object');
       return;

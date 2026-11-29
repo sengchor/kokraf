@@ -1,4 +1,4 @@
-import { readTile, writeTile, TileRecorder } from '../texture/PaintTiles.js';
+import { readTile, writeTile } from '../texture/PaintTiles.js';
 
 export class PaintStrokeCommand {
   static type = 'PaintStrokeCommand';
@@ -145,52 +145,28 @@ export class PaintStrokeCommand {
     const command = new PaintStrokeCommand(editor, null, json.paintMap, [], json.width, json.height);
     command.objectUuid = json.objectUuid;
 
-    if (json.atlas && Array.isArray(json.tiles)) {
-      // Already in the current format: reuse it as-is when saving again.
-      command._json = json;
+    // Reuse the loaded JSON as-is when saving again.
+    command._json = json;
 
-      command.ready = PaintStrokeCommand._dataURLToImageData(json.atlas).then(atlas => {
-        if (!atlas) return;
-        const layout = PaintStrokeCommand._atlasLayout(json.tiles, json.atlasCell, json.atlasCols);
-        command.tiles = json.tiles.map((t, i) => {
-          const { x, y, afterY } = PaintStrokeCommand._atlasSlot(layout, i);
-          return {
-            x: t.x, y: t.y, w: t.w, h: t.h,
-            before: readTile(atlas.data, atlas.width, x, y, t.w, t.h),
-            after: readTile(atlas.data, atlas.width, x, afterY, t.w, t.h),
-          };
-        });
-      });
-    } else if (Array.isArray(json.tiles)) {
-      // Per-tile data URLs (earlier tile format).
-      command.ready = Promise.all(json.tiles.map(async t => ({
-        x: t.x, y: t.y, w: t.w, h: t.h,
-        before: (await PaintStrokeCommand._dataURLToImageData(t.before))?.data ?? null,
-        after: (await PaintStrokeCommand._dataURLToImageData(t.after))?.data ?? null,
-      }))).then(tiles => { command.tiles = tiles; });
-    } else if (json.beforeImage || json.afterImage) {
-      // Old format: full-canvas before/after → convert to tiles.
-      command.ready = Promise.all([
-        PaintStrokeCommand._dataURLToImageData(json.beforeImage),
-        PaintStrokeCommand._dataURLToImageData(json.afterImage),
-      ]).then(([before, after]) => {
-        if (!before || !after) return;
-        command.width = after.width;
-        command.height = after.height;
-        command.tiles = TileRecorder.diff(before, after);
-      });
-    }
+    // An empty stroke is saved with atlas: null and has nothing to decode.
+    if (!json.atlas || !Array.isArray(json.tiles) || !json.tiles.length) return command;
 
-    if (!command._json) {
-      command._json = json;
-      command.ready = command.ready.then(() => { command._json = null; }, () => {});
-    }
+    command.ready = PaintStrokeCommand._dataURLToImageData(json.atlas).then(atlas => {
+      const layout = PaintStrokeCommand._atlasLayout(json.tiles, json.atlasCell, json.atlasCols);
+      command.tiles = json.tiles.map((t, i) => {
+        const { x, y, afterY } = PaintStrokeCommand._atlasSlot(layout, i);
+        return {
+          x: t.x, y: t.y, w: t.w, h: t.h,
+          before: readTile(atlas.data, atlas.width, x, y, t.w, t.h),
+          after: readTile(atlas.data, atlas.width, x, afterY, t.w, t.h),
+        };
+      });
+    });
 
     return command;
   }
 
   static _dataURLToImageData(dataURL) {
-    if (!dataURL) return Promise.resolve(null);
     return new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => {

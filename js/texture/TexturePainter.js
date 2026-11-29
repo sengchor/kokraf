@@ -48,6 +48,8 @@ export class TexturePainter {
     this.projectionPainter = null;
     this._resolution = 1024;
 
+    this._preparedBake = null;
+
     this._strokeRecorder = null;
     this._strokeTouched = false;
     this._activeTouchPointers = new Set();
@@ -110,7 +112,7 @@ export class TexturePainter {
       roughness: 0.2,
     });
 
-    const bakeMesh = await this._ensureUVs(object);
+    const bakeMesh = this._createBakeMesh(object);
 
     this._maps = {};
     this._switchPaintMap(this.paintMap);
@@ -123,8 +125,6 @@ export class TexturePainter {
     this._showPreviewMaterial();
     this._bindEvents();
     this.isActive = true;
-
-    this._ensureDefaultLight();
     
     if (this._prevHighlightVisible === undefined) {
       this._prevHighlightVisible = this.editor.selection.highlightVisible;
@@ -322,38 +322,67 @@ export class TexturePainter {
     this.brushCursor.style.height = `${this.size * 2}px`;
   }
 
-  async _ensureUVs(object) {
+  async preparePaint(object) {
     const meshData = object.userData.meshData;
+    this._preparedBake = null;
 
-    let bakeGeometry;
+    const result = { uvChange: null };
 
-    if (AutoUVUnwrap.hasUVs(meshData)){
-      bakeGeometry = object.geometry;
-    } else {
-      const oldUVs = SetUVsCommand.capture(meshData.uvs);
+    if (AutoUVUnwrap.hasUVs(meshData)) return result;
 
+    const oldUVs = SetUVsCommand.capture(meshData.uvs);
+    let newUVs = null;
+    let bakeGeometry = null;
+
+    try {
       const { output, inputMesh } = await AutoUVUnwrap.unwrap(meshData);
 
-      if (!output?.positions?.length || !output.indices.length) {
-        meshData.uvs.clear();
-        for (const [faceId, corners] of oldUVs) meshData.uvs.set(faceId, corners);
-        throw new Error(`UV unwrap failed for "${object.name}".`);
+      if (output?.positions?.length && output.indices?.length) {
+        newUVs = SetUVsCommand.capture(meshData.uvs);
+        bakeGeometry = AutoUVUnwrap._buildOutputGeometry(output, inputMesh);
       }
-
-      const newUVs = SetUVsCommand.capture(meshData.uvs);
-      this.editor.execute(new SetUVsCommand(this.editor, object, newUVs, oldUVs));
-
-      bakeGeometry = AutoUVUnwrap._buildOutputGeometry(output, inputMesh);
+    } finally {
+      TexturePainter._applyUVSnapshot(meshData, oldUVs);
     }
+
+    if (!newUVs) {
+      throw new Error(`UV unwrap failed for "${object.name}".`);
+    }
+
+    result.uvChange = { newUVs, oldUVs };
+    this._preparedBake = { object, geometry: bakeGeometry };
+    return result;
+  }
+
+  clearPrepared() {
+    this._preparedBake = null;
+  }
+
+  static _applyUVSnapshot(meshData, snapshot) {
+    meshData.uvs.clear();
+    for (const [faceId, corners] of snapshot) meshData.uvs.set(faceId, corners);
+  }
+
+  _createBakeMesh(object) {
+    const meshData = object.userData.meshData;
+
+    const prepared = this._preparedBake?.object === object ? this._preparedBake.geometry : null;
+    this._preparedBake = null;
+
+    if (!prepared && !AutoUVUnwrap.hasUVs(meshData)) {
+      throw new Error(`"${object.name}" has no UVs. Re-enter Texture Paint to unwrap it.`);
+    }
+
+    const bakeGeometry = prepared ?? object.geometry;
 
     this.editor.vertexEditor.setObject(object);
     this.editor.vertexEditor.updateGeometry();
 
-    const tempBakeMesh = new THREE.Mesh(bakeGeometry);
-    tempBakeMesh.matrixWorld.copy(object.matrixWorld);
+    const bakeMesh = new THREE.Mesh(bakeGeometry);
+    bakeMesh.matrixWorld.copy(object.matrixWorld);
 
-    this.bakeMesh = tempBakeMesh;
-    return tempBakeMesh;
+    this.bakeMesh = bakeMesh;
+    return bakeMesh;
   }
 
   restoreBaseSnapshot() {
@@ -764,20 +793,6 @@ export class TexturePainter {
     if (!tiles.length) return;
 
     this.editor.execute(new PaintStrokeCommand(this.editor, this.object, this.paintMap, tiles, width, height));
-  }
-
-  _ensureDefaultLight() {
-    let hasLight = false;
-    this.editor.sceneManager.mainScene.traverse(obj => {
-      if (obj.isLight) {
-        hasLight = true;
-      }
-    });
-
-    if (!hasLight) {
-      const light = this.editor.objectFactory.createLight('Hemisphere');
-      this.editor.sceneManager.addObject(light);
-    }
   }
 
   _getVirtualHit(event, lastHit) {

@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { AddObjectCommand } from '../commands/AddObjectCommand.js';
 import { SetMaterialCommand } from '../commands/SetMaterialCommand.js';
 import { SequentialMultiCommand } from '../commands/SequentialMultiCommand.js';
 import { SetUVsCommand } from '../commands/SetUVsCommand.js';
@@ -25,8 +24,6 @@ export class GenerateTexturePanel {
     this.vertexEditor = editor.vertexEditor;
     this.renderer = editor.renderer;
     this.cameraManager = editor.cameraManager;
-    this.objectFactory = editor.objectFactory;
-    this.sceneManager = editor.sceneManager;
 
     this.generateButton = document.getElementById('generate-texture');
 
@@ -230,8 +227,6 @@ export class GenerateTexturePanel {
       });
       const generatedBlob = await fetch(results[0].url).then(r => r.blob());
 
-      this.ensureDefaultLight();
-
       await this._nextStep('Baking to meshes');
       for (const { object, bakeGeometry, tempBakeMesh, reused } of bakeTargets) {
         const renderTarget = await TextureBaker.bake(
@@ -276,20 +271,6 @@ export class GenerateTexturePanel {
       }
 
       alert(getCreditsErrorMessage(err.reason) ?? err.message);
-    }
-  }
-
-  ensureDefaultLight() {
-    let hasLight = false;
-    this.sceneManager.mainScene.traverse(obj => {
-      if (obj.isLight) {
-        hasLight = true;
-      }
-    });
-
-    if (!hasLight) {
-      const light = this.objectFactory.createLight('Hemisphere');
-      this.editor.execute(new AddObjectCommand(this.editor, light));
     }
   }
 
