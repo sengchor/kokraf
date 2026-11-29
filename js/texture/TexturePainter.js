@@ -17,6 +17,13 @@ const COLOR_TYPE_BY_MAP = {
   normalMap: 'rgb',
 };
 
+const DEFAULT_BRUSH_COLOR_BY_MAP = {
+  map: '#0099ff',
+  metalnessMap: '#ffffff',
+  roughnessMap: '#ffffff',
+  normalMap: '#8080ff',
+};
+
 export class TexturePainter {
   constructor(editor) {
     this.editor = editor;
@@ -39,7 +46,8 @@ export class TexturePainter {
     this.previewMaterial = null;
 
     // Brush
-    this.color = '#0099ff';
+    this.color = DEFAULT_BRUSH_COLOR_BY_MAP.map;
+    this._brushColors = {};
     this.size = 20;
     this.opacity = 1.0;
     this.hardness = 0.8;
@@ -225,7 +233,14 @@ export class TexturePainter {
     }
   }
 
+  _defaultBrushColor(mapKey) {
+    return DEFAULT_BRUSH_COLOR_BY_MAP[mapKey] ?? DEFAULT_BRUSH_COLOR_BY_MAP.map;
+  }
+
   _switchPaintMap(mapKey) {
+    // Each map keeps its own brush color (e.g. grayscale for metalness/roughness)
+    this.color = this._brushColors[mapKey] ?? this._defaultBrushColor(mapKey);
+
     if (!this.object) return;
 
     let entry = this._maps[mapKey];
@@ -505,7 +520,8 @@ export class TexturePainter {
   }
 
   resetBrush() {
-    this.color = '#0099ff';
+    this._brushColors = {};
+    this.color = this._defaultBrushColor(this.paintMap);
     this.size = 20;
     this.opacity = 1.0;
     this.hardness = 0.8;
@@ -759,7 +775,10 @@ export class TexturePainter {
     }
   }
 
-  setColor(hex) { this.color = hex; }
+  setColor(hex) {
+    this.color = hex;
+    this._brushColors[this.paintMap] = hex;
+  }
   setSize(px) { 
     this.size = Math.max(1, px);
 

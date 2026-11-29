@@ -64,6 +64,13 @@ export default class SidebarProperties {
       this.isMeshSelected = !!(object && object.isMesh);
       this.applyTabState();
     });
+
+    this.signals.emptyScene.add(() => {
+      this.currentMode = this.modeManager.currentMode;
+      this.isMeshSelected = false;
+      this.activeTabIndex = this.objectTabIndex !== -1 ? this.objectTabIndex : 0;
+      this.applyTabState();
+    });
   }
 
   showActiveTab() {

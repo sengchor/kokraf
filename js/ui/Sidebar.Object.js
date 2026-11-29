@@ -63,6 +63,11 @@ export class SidebarObject {
       this.currentMode = mode;
     });
 
+    this.signals.emptyScene.add(() => {
+      this.currentMode = this.modeManager.currentMode;
+      this.selectObject(null);
+    });
+
     this.signals.objectChanged.add(() => this.updateFields(this.lastSelectedObject));
 
     this.signals.objectShadingChanged.add(object => {
