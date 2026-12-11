@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { Outline } from './Outline.js';
+import { ViewportShading } from './ViewportShading.js';
 
 export default class Renderer {
   constructor(editor) {
     this.editor = editor;
     this.signals = editor.signals;
     this.config = editor.config;
+    this.sceneManager = editor.sceneManager;
     
     this.canvas = document.getElementById('three-canvas');
     this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: this.config.get('antialias')});
@@ -14,6 +16,7 @@ export default class Renderer {
     this.renderer.autoClear = false;
 
     this.outline = new Outline(this.renderer);
+    this.viewportShading = new ViewportShading(editor, this.sceneManager.mainScene);
 
     this._hdriEnvironment = null;
     this._hdriLoading = false;
@@ -69,6 +72,10 @@ export default class Renderer {
 
   render(scene, camera) {
     this.renderer.render(scene, camera);
+  }
+
+  renderViewport(mainScene, camera) {
+    this.viewportShading.render(mainScene, camera);
   }
 
   renderWithOutline(scene, camera) {
@@ -129,7 +136,7 @@ export default class Renderer {
     this.renderer.setSize(width, height, false);
     this.renderer.clear();
 
-    this.renderer.render(sceneManager.mainScene, camera);
+    sceneManager.viewportShading.render(this.renderer, camera);
     this.renderer.render(sceneManager.sceneHelpers, camera);
     this.renderer.render(sceneManager.sceneEditorHelpers, camera);
 

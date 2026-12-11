@@ -26,13 +26,9 @@ export default class SceneManager {
     this.sceneHelpers = new THREE.Scene();
     this.sceneHelpers.background = null;
 
-    this.shadingMode = 'material';
-    this.xrayMode = false;
-    this._matcapTexture = new THREE.TextureLoader().load('assets/textures/matcaps/040full.jpg');
-
     this.setupListeners();
   }
-  
+
   emptyScene(scene) {
     while (scene.children.length > 0) {
       const obj = scene.children[0];
@@ -96,7 +92,7 @@ export default class SceneManager {
     const cube = this.objectFactory.createGeometry('Cube');
     this.mainScene.add(cube);
   }
-  
+
   addObject(object, parent, index) {
     if (!object) return;
 
@@ -135,7 +131,7 @@ export default class SceneManager {
       this.removeHelper(child);
       this.removeCamera(child);
     });
-    
+
     object.parent.remove(object);
     this.signals.objectRemoved.dispatch();
   }
@@ -311,68 +307,6 @@ export default class SceneManager {
         }
       });
     });
-
-    this.signals.viewportShadingChanged.add((value) => {
-      this.shadingMode = value;
-      this.updateShadingMode(this.shadingMode, this.xrayMode);
-    });
-
-    this.signals.viewportXRayChanged.add((value) => {
-      this.xrayMode = value;
-      this.updateShadingMode(this.shadingMode, this.xrayMode);
-    });
-
-    this.signals.hdriEnvironmentLoaded.add((envMap) => {
-      if (this.shadingMode === 'material') {
-        this.mainScene.environment = envMap;
-      }
-    });
-  }
-
-  updateShadingMode(shadingMode, xrayMode) {
-    let material = null;
-
-    switch (shadingMode) {
-      case 'material':
-        if (!this.config.get('hdri')) {
-          this.mainScene.environment = null;
-        } else if (this.editor.renderer?.environment) {
-          this.mainScene.environment = this.editor.renderer.environment;
-        } else {
-          this.mainScene.environment = null;
-          this.editor.renderer?.loadHDRI();
-        }
-        material = null;
-        break;
-      case 'solid': {
-        material = new THREE.MeshMatcapMaterial({
-          matcap: this._matcapTexture,
-          color: 0xcccccc,
-          side: THREE.DoubleSide
-        });
-        break;
-      }
-      case 'normal':
-        material = new THREE.MeshNormalMaterial();
-        break;
-      case 'wireframe':
-        material = new THREE.MeshBasicMaterial({
-          color: 0x000000,
-          wireframe: true
-        });
-        break;
-    }
-
-    // Apply X-Ray properties
-    if (xrayMode && material && shadingMode !== 'wireframe') {
-      material = material.clone();
-      material.transparent = true;
-      material.opacity = 0.4;
-      material.depthWrite = false;
-      material.side = THREE.DoubleSide;
-    }
-
-    this.mainScene.overrideMaterial = material;
   }
 
   addHelper(object) {

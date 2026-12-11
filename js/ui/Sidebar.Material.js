@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { SetMaterialValueCommand } from '../commands/SetMaterialValueCommand.js';
 import { SetMaterialColorCommand } from '../commands/SetMaterialColorCommand.js';
 import { SetMaterialMapCommand } from '../commands/SetMaterialMapCommand.js';
+import { SequentialMultiCommand } from '../commands/SequentialMultiCommand.js';
 
 export class SidebarMaterial {
   constructor(editor) {
@@ -13,7 +14,7 @@ export class SidebarMaterial {
     this.materialSettingList = document.getElementById('material-properties-content');
 
     this.optionsPerType = {
-      'MeshStandardMaterial': ['type', 'uuid', 'color', 'metalness', 'roughness', 'normal'],
+      'MeshStandardMaterial': ['type', 'uuid', 'color', 'metalness', 'roughness', 'normal', 'opacity'],
       'ImageRefMaterial': ['type', 'uuid', 'side', 'opacity', 'depthTest', 'depthWrite'],
       'Default': ['type', 'uuid']
     }
@@ -370,9 +371,21 @@ export class SidebarMaterial {
         case 'opacity':
           this.bindInput(f.opacity, () => this.clampInput(f.opacity), (object, value) => {
             const material = this._getMaterial(object);
-            if (material.opacity !== value) {
+            if (material.opacity === value) return;
+
+            const wantTransparent = value < 1;
+            const needsTransparentChange =
+              !object.userData.isImageRef && material.transparent !== wantTransparent;
+
+            if (!needsTransparentChange) {
               this.editor.execute(new SetMaterialValueCommand(this.editor, object, 'opacity', value));
+              return;
             }
+
+            const multi = new SequentialMultiCommand(this.editor, 'Set Material Opacity');
+            multi.add(() => new SetMaterialValueCommand(this.editor, object, 'transparent', wantTransparent));
+            multi.add(() => new SetMaterialValueCommand(this.editor, object, 'opacity', value));
+            this.editor.execute(multi);
           });
           break;
 

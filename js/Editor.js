@@ -166,10 +166,10 @@ export default class Editor {
     // Core setup
     this.config = new Config();
     this.history = new History(this);
-    this.renderer = new Renderer(this);
     this.objectFactory = new ObjectFactory(this);
     this.cameraManager = new CameraManager(this);
     this.sceneManager = new SceneManager(this);
+    this.renderer = new Renderer(this);
     this.nameManager = new NameManager(this);
     this.keyHandler = new KeyHandler(this);
     this.controlsManager = new ControlsManager(this);
@@ -287,7 +287,7 @@ export default class Editor {
     }
 
     this.renderer.clearAll();
-    this.renderer.render(this.sceneManager.mainScene, this.cameraManager.camera);
+    this.renderer.renderViewport(this.renderer.renderer, this.cameraManager.camera);
     this.renderer.renderWithOutline(this.sceneManager.mainScene, this.cameraManager.camera);
     this.renderer.render(this.sceneManager.sceneHelpers, this.cameraManager.camera);
     this.renderer.render(this.sceneManager.sceneEditorHelpers, this.cameraManager.camera);
