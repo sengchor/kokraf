@@ -28,6 +28,15 @@ const ACCUM_FRAGMENT = `
   }
 `;
 
+const NORMAL_COLOR_FRAGMENT = `
+  {
+    vec2 oitShade = normalize( normal ).xy * 0.5 + 0.75;
+    gl_FragColor.rgb = gl_FrontFacing
+      ? vec3( 0.0, oitShade )
+      : vec3( 1.0, 0.0, 1.0 ) * ( ( oitShade.x + oitShade.y ) * 0.5 + 0.25 );
+  }
+`;
+
 const DEPTH_VERTEX = `
 #include <common>
 #include <batching_pars_vertex>
@@ -378,7 +387,12 @@ export class ViewportShading {
 
       case 'normal':
         this._oit.setOutputTransform(false);
-        return this._createShadedMaterials(THREE.ShaderLib.normal, 'ViewportNormal');
+        return this._createShadedMaterials(
+          THREE.ShaderLib.normal,
+          'ViewportNormal',
+          null,
+          injectAtEnd(THREE.ShaderLib.normal.fragmentShader, NORMAL_COLOR_FRAGMENT),
+        );
 
       case 'wireframe':
         return { base: new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true }) };
@@ -388,13 +402,13 @@ export class ViewportShading {
     }
   }
 
-  _createShadedMaterials(shader, name, setup) {
+  _createShadedMaterials(shader, name, setup, fragmentShader = shader.fragmentShader) {
     const create = (parameters) => {
       const material = new THREE.ShaderMaterial({
         name,
         uniforms: THREE.UniformsUtils.clone(shader.uniforms),
         vertexShader: SKIP_VERTEX_PARS + injectAtEnd(shader.vertexShader, SKIP_VERTEX),
-        fragmentShader: shader.fragmentShader,
+        fragmentShader,
         side: THREE.DoubleSide,
         transparent: true,
         clipping: true,
@@ -409,7 +423,7 @@ export class ViewportShading {
 
     const accum = create({
       name: `${name}OITAccum`,
-      fragmentShader: ACCUM_FRAGMENT_PARS + injectAtEnd(shader.fragmentShader, ACCUM_FRAGMENT),
+      fragmentShader: ACCUM_FRAGMENT_PARS + injectAtEnd(fragmentShader, ACCUM_FRAGMENT),
       depthWrite: false,
       forceSinglePass: true,
       blending: THREE.CustomBlending,
