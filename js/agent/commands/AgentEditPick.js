@@ -341,7 +341,7 @@ export const editPickSpec = {
     const selectMode = requestedMode ?? selection.subSelectionMode;
     if (!SELECTED_IDS[selectMode]) fail(`unknown selection mode "${selectMode}".`);
  
-    const xray = requestedXray ?? !!editor.sceneManager.xrayMode;
+    const xray = requestedXray ?? !!editor.renderer.viewportShading.xray;
  
     editor.sceneManager.mainScene.updateMatrixWorld(true);
  

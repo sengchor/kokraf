@@ -78,24 +78,19 @@ export class SnapManager {
   snapVertex(event, selectedVertexIds, editedObject, ignoreObjects) {
     if (!this.enabled) return null;
 
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-    this.raycaster.setFromCamera(this.mouse, this.camera);
-
     const ignoreSet = new Set(ignoreObjects);
-
-    const hits = this.raycaster.intersectObjects(this.sceneManager.mainScene.children, true);
+    const { rect, hits } = this._raycastVisible(event, ignoreSet);
     if (hits.length === 0) return null;
 
     let closest = null;
     let minDistSq = this.thresholdPx * this.thresholdPx;
+    const visited = new Set();
 
     for (const hit of hits) {
       const obj = hit.object;
-      if (!obj.isMesh || !obj.geometry?.attributes?.position || obj.name === '__MirrorPreview') continue;
-      if (ignoreSet.has(obj)) continue;
+      if (visited.has(obj)) continue;
+      visited.add(obj);
+      if (!obj.geometry?.attributes?.position) continue;
 
       const posAttr = obj.geometry.attributes.position;
       const meshData = obj.userData.meshData;
@@ -135,24 +130,19 @@ export class SnapManager {
   snapEdge(event, selectedVertexIds, editedObject, ignoreObjects) {
     if (!this.enabled) return null;
 
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-    this.raycaster.setFromCamera(this.mouse, this.camera);
-
     const ignoreSet = new Set(ignoreObjects);
-
-    const hits = this.raycaster.intersectObjects(this.sceneManager.mainScene.children, true);
+    const { rect, hits } = this._raycastVisible(event, ignoreSet);
     if (hits.length === 0) return null;
 
     let closest = null;
     let minDistSq = this.thresholdPx * this.thresholdPx;
+    const visited = new Set();
 
     for (const hit of hits) {
       const obj = hit.object;
-      if (!obj.isMesh || !obj.userData.meshData || obj.name === '__MirrorPreview') continue;
-      if (ignoreSet.has(obj)) continue;
+      if (visited.has(obj)) continue;
+      visited.add(obj);
+      if (!obj.geometry?.attributes?.position || obj.userData?.isImageRef) continue;
 
       const meshData = obj.userData.meshData;
       const worldMatrix = obj.matrixWorld;
@@ -208,21 +198,17 @@ export class SnapManager {
   snapFace(event, selectedVertexIds, editedObject, ignoreObjects) {
     if (!this.enabled) return null;
 
-    const rect = this.renderer.domElement.getBoundingClientRect();
-
-    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-    this.raycaster.setFromCamera(this.mouse, this.camera);
-
     const ignoreSet = new Set(ignoreObjects);
+    const { rect, hits } = this._raycastVisible(event, ignoreSet);
+    if (hits.length === 0) return null;
 
-    const hits = this.raycaster.intersectObjects(this.sceneManager.mainScene.children, true);
+    const visited = new Set();
 
     for (const hit of hits) {
       const obj = hit.object;
-      if (!obj.isMesh || obj.name === '__MirrorPreview') continue;
-      if (ignoreSet.has(obj)) continue;
+      if (visited.has(obj)) continue;
+      visited.add(obj);
+      if (!obj.geometry?.attributes?.position) continue;
 
       const meshData = obj.userData.meshData;
       if (!meshData) continue;
@@ -243,6 +229,23 @@ export class SnapManager {
     }
 
     return null;
+  }
+
+  _raycastVisible(event, ignoreSet) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+
+    const targets = [];
+    this.sceneManager.mainScene.traverseVisible((obj) => {
+      if (!obj.isMesh || obj.name === '__MirrorPreview') return;
+      if (ignoreSet.has(obj)) return;
+      targets.push(obj);
+    });
+
+    const hits = this.raycaster.intersectObjects(targets, false);
+    return { rect, hits };
   }
 
   getClosestPointOnScreenSegment(px, py, ax, ay, bx, by) {

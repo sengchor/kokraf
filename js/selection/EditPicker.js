@@ -19,7 +19,7 @@ export default class EditPicker {
   }
 
   get xrayMode() {
-    return this.sceneManager.xrayMode;
+    return this.renderer.viewportShading.xray;
   }
 
   getHelper(name) {
