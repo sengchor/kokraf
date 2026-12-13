@@ -136,7 +136,7 @@ export default class Renderer {
     this.renderer.setSize(width, height, false);
     this.renderer.clear();
 
-    sceneManager.viewportShading.render(this.renderer, camera);
+    this.viewportShading.render(this.renderer, camera);
     this.renderer.render(sceneManager.sceneHelpers, camera);
     this.renderer.render(sceneManager.sceneEditorHelpers, camera);
 

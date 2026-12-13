@@ -1,10 +1,5 @@
 import * as THREE from 'three';
-import {
-  calculateVertexIdsNormal,
-  getCentroidFromVertices,
-  getEdgeMidpoint,
-  computeFacesAverageNormal,
-} from '../utils/AlignedNormalUtils.js';
+import { computeFacesAverageNormal } from '../utils/AlignedNormalUtils.js';
 import { ExtrudeCommand } from '../commands/ExtrudeCommand.js';
 import { MeshDataRegion } from '../core/MeshDataRegion.js';
 
@@ -30,6 +25,7 @@ export class ExtrudeOps {
   // Session
   beginSession(object, handle) {
     if (!object || !handle) return null;
+    if (!ExtrudeOps.hasExtrudableSelection(this.editSelection)) return null;
 
     const selection = ExtrudeOps.readSelection(this.editSelection);
     this.vertexEditor.setObject(object);
@@ -205,6 +201,9 @@ export class ExtrudeOps {
   static buildExtrusion(vertexEditor, meshData, mode, { vertexIds, edgeIds, faceIds }) {
     if (!EXTRUDE_MODES.has(mode)) return null;
 
+    const ids = mode === 'vertex' ? vertexIds : mode === 'edge' ? edgeIds : faceIds;
+    if (!ids || ids.length === 0) return null;
+
     const regionIds = MeshDataRegion.expand(meshData, { vertexIds, edgeIds, faceIds }, 2);
     const beforeSnapshot = MeshDataRegion.snapshot(meshData, regionIds);
 
@@ -223,7 +222,9 @@ export class ExtrudeOps {
     const initialPositions = vertexEditor.transform.getVertexPositions(newVertexIds);
     const boundaryEdges = vertexEditor.selection.getBoundaryEdges(vertexIds, edgeIds, faceIds);
 
-    const hasReferenceFace = ExtrudeOps.createSideFaces(vertexEditor, meshData, boundaryEdges, mappedVertexIds);
+    const deletedFaceIds = mode === 'face' ? new Set(faceIds) : null;
+
+    const hasCapFace = ExtrudeOps.createSideFaces(vertexEditor, meshData, boundaryEdges, mappedVertexIds, deletedFaceIds);
     ExtrudeOps.connectIsolatedVertices(vertexEditor, meshData, vertexIds, edgeIds, mappedVertexIds);
     ExtrudeOps.deleteOriginal(vertexEditor, mode, { vertexIds, edgeIds, faceIds });
 
@@ -236,51 +237,48 @@ export class ExtrudeOps {
       newEdgeIds,
       newFaceIds,
       initialPositions,
-      hasReferenceFace, // true when side faces were wound against an adjacent face → extrude along normal
+      hasCapFace, // cap exists → numeric input extrudes along the face normal
     };
   }
 
-  static createSideFaces(vertexEditor, meshData, boundaryEdges, mappedVertexIds) {
-    let hasReferenceFace = false;
-
-    for (const edge of boundaryEdges) {
-      const newV1Id = mappedVertexIds.get(edge.v1Id);
-      const newV2Id = mappedVertexIds.get(edge.v2Id);
-      const newEdge = meshData.getEdge(newV1Id, newV2Id);
-
-      const sideFaceVertexIds = [edge.v1Id, edge.v2Id, newV2Id, newV1Id];
-
-      let referenceFace = null;
-      if (newEdge && newEdge.faceIds.size > 0) {
-        const [faceId] = newEdge.faceIds;
-        referenceFace = meshData.faces.get(faceId);
-      }
-
-      if (referenceFace) {
-        hasReferenceFace = true;
-        if (ExtrudeOps.shouldFlipSideFace(meshData, edge, newEdge, referenceFace)) {
-          sideFaceVertexIds.reverse();
-        }
-      }
-
-      vertexEditor.fill.createFaceFromVertices(sideFaceVertexIds);
-    }
-
-    return hasReferenceFace;
+  static faceTraverses(face, a, b) {
+    const ids = face.vertexIds;
+    const i = ids.indexOf(a);
+    return i !== -1 && ids[(i + 1) % ids.length] === b;
   }
 
-  static shouldFlipSideFace(meshData, edge, newEdge, referenceFace) {
-    const faceCentroid = getCentroidFromVertices(referenceFace.vertexIds, meshData);
-    const newEdgeMidpoint = getEdgeMidpoint(newEdge, meshData);
-    const outward = new THREE.Vector3().subVectors(newEdgeMidpoint, faceCentroid).normalize();
+  static firstFace(meshData, edge, excluded) {
+    if (!edge) return null;
+    for (const fId of edge.faceIds) {
+      if (excluded?.has(fId)) continue;
+      const face = meshData.faces.get(fId);
+      if (face) return face;
+    }
+    return null;
+  }
 
-    const faceNormal = calculateVertexIdsNormal(meshData, referenceFace.vertexIds);
-    const edgeDir = new THREE.Vector3()
-      .subVectors(meshData.getVertex(edge.v2Id).position, meshData.getVertex(edge.v1Id).position)
-      .normalize();
+  static createSideFaces(vertexEditor, meshData, boundaryEdges, mappedVertexIds, deletedFaceIds = null) {
+    let hasCapFace = false;
 
-    const winding = new THREE.Vector3().crossVectors(edgeDir, faceNormal).normalize();
-    return winding.dot(outward) < 0;
+    for (const edge of boundaryEdges) {
+      const a = edge.v1Id, b = edge.v2Id;
+      const na = mappedVertexIds.get(a), nb = mappedVertexIds.get(b);
+
+      const quad = [a, b, nb, na];
+
+      const cap = ExtrudeOps.firstFace(meshData, meshData.getEdge(na, nb), null);
+      if (cap) {
+        hasCapFace = true;
+        if (!ExtrudeOps.faceTraverses(cap, na, nb)) quad.reverse();
+      } else {
+        const neighbor = ExtrudeOps.firstFace(meshData, meshData.getEdge(a, b), deletedFaceIds);
+        if (neighbor && !ExtrudeOps.faceTraverses(neighbor, b, a)) quad.reverse();
+      }
+
+      vertexEditor.fill.createFaceFromVertices(quad);
+    }
+
+    return hasCapFace;
   }
 
   // Selected vertices not touched by a selected edge get an edge to their duplicate.
@@ -342,5 +340,13 @@ export class ExtrudeOps {
     const quaternion = new THREE.Quaternion().setFromUnitVectors(UP, worldNormal);
 
     return { worldNormal, quaternion };
+  }
+
+  static hasExtrudableSelection(editSelection) {
+    const mode = editSelection.subSelectionMode;
+    if (mode === 'vertex') return editSelection.selectedVertexIds.size > 0;
+    if (mode === 'edge')   return editSelection.selectedEdgeIds.size > 0;
+    if (mode === 'face')   return editSelection.selectedFaceIds.size > 0;
+    return false;
   }
 }

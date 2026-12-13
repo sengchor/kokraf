@@ -98,8 +98,8 @@ export class ExtrudeTool {
         this.handle.getWorldPosition(this.transformControls.worldPositionStart);
       }
 
+      if (!this.startExtrudeSession()) return;
       this.activeTransformSource = 'command';
-      this.startExtrudeSession();
 
       this.transformSolver.updateHandleFromCommandInput('translate', this.event);
       this.applyExtrudeSession();
@@ -212,10 +212,11 @@ export class ExtrudeTool {
   // Extrude session
   startExtrudeSession() {
     const session = this.ops.beginSession(this.editSelection.editedObject, this.handle);
-    if (!session) return;
+    if (!session) return false;
 
     this.transformSolver.beginSession(session.pivotPosition, session.pivotQuaternion, session.pivotScale);
     this.signals.onToolStarted.dispatch(this.transformNumericInput.getTransformDisplayText('translate'));
+    return true;
   }
 
   applyExtrudeSession() {
