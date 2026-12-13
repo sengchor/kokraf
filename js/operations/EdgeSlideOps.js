@@ -95,11 +95,11 @@ export class EdgeSlideOps {
     const offset = handle.getWorldPosition(new THREE.Vector3()).sub(s.pivotPosition);
 
     return s.mode === 'vertex'
-      ? this.applyVertexSlide(offset)
+      ? this.applyVertexSlide(offset, event, numericActive)
       : this.applyEdgeSlide(offset, event, numericActive);
   }
 
-  applyVertexSlide(offset) {
+  applyVertexSlide(offset, event, numericActive) {
     const s = this.session;
     const data = s.slide.slideData.get(s.vertexIds[0]);
     if (!data || !data.sides.length) return null;
@@ -118,8 +118,17 @@ export class EdgeSlideOps {
 
     if (!bestSide) return null;
 
+    let factor = THREE.MathUtils.clamp(bestScore / bestSide.length, -1, 1);
+
+    // Snap only sets how far along the drag-chosen side the vertex goes.
+    const snapTarget = this.snapManager.snapEditPosition(event, s.vertexIds, s.object);
+    if (snapTarget && !numericActive) {
+      factor = THREE.MathUtils.clamp(
+        snapTarget.clone().sub(data.origin).dot(bestSide.normalized) / bestSide.length, 0, 1);
+    }
+
     s.side = bestSide;
-    s.factor = THREE.MathUtils.clamp(bestScore / bestSide.length, -1, 1);
+    s.factor = factor;
     this.writeVertexSlide();
 
     return { vertexData: data, rail: bestSide };
@@ -138,7 +147,6 @@ export class EdgeSlideOps {
 
     let factor;
     const snapTarget = this.snapManager.snapEditPosition(event, s.vertexIds, s.object);
-
     if (snapTarget && !numericActive) {
       factor = snapTarget.clone().sub(ref.origin).dot(rail.normalized) / rail.length;
     } else {

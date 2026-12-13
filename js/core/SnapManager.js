@@ -86,40 +86,51 @@ export class SnapManager {
     let minDistSq = this.thresholdPx * this.thresholdPx;
     const visited = new Set();
 
+    const mouseX = event.clientX - rect.left;
+    const mouseY = event.clientY - rect.top;
+
+    const world = new THREE.Vector3();
+    const screenPos = new THREE.Vector3();
+
+    const testPoint = (matrixWorld) => {
+      world.applyMatrix4(matrixWorld);
+
+      screenPos.copy(world).project(this.camera);
+      if (screenPos.z < -1 || screenPos.z > 1) return; // outside near/far
+
+      const dx = (screenPos.x * 0.5 + 0.5) * rect.width - mouseX;
+      const dy = (-screenPos.y * 0.5 + 0.5) * rect.height - mouseY;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < minDistSq) {
+        minDistSq = distSq;
+        closest = world.clone();
+      }
+    };
+
     for (const hit of hits) {
       const obj = hit.object;
       if (visited.has(obj)) continue;
       visited.add(obj);
       if (!obj.geometry?.attributes?.position) continue;
 
-      const posAttr = obj.geometry.attributes.position;
       const meshData = obj.userData.meshData;
-      const renderBuffer = obj.userData.renderBuffer;
 
-      const local = new THREE.Vector3();
-      const world = new THREE.Vector3();
-      const screenPos = new THREE.Vector3();
+      if (meshData) {
+        for (const vertex of meshData.vertices.values()) {
+          if (obj === editedObject && selectedVertexIds.includes(vertex.id)) continue;
 
-      for (let bufferIndex = 0; bufferIndex < posAttr.count; bufferIndex++) {
-        if (obj === editedObject && meshData) {
-          const vertexId = renderBuffer.bufferIndexToVertexId.get(bufferIndex);
-          if (vertexId !== undefined && selectedVertexIds.includes(vertexId)) continue;
+          world.copy(vertex.position);
+          testPoint(obj.matrixWorld);
         }
+      } else {
+        const posAttr = obj.geometry.attributes.position;
+        const { start, count } = obj.geometry.drawRange;
+        const end = Math.min(posAttr.count, start + count);
 
-        local.fromBufferAttribute(posAttr, bufferIndex);
-        world.copy(local).applyMatrix4(obj.matrixWorld);
-
-        screenPos.copy(world).project(this.camera);
-        const sx = (screenPos.x * 0.5 + 0.5) * rect.width;
-        const sy = (-screenPos.y * 0.5 + 0.5) * rect.height;
-
-        const dx = sx - event.clientX;
-        const dy = sy - event.clientY;
-        const distSq = dx * dx + dy * dy;
-
-        if (distSq < minDistSq) {
-          minDistSq = distSq;
-          closest = world.clone();
+        for (let i = start; i < end; i++) {
+          world.fromBufferAttribute(posAttr, i);
+          testPoint(obj.matrixWorld);
         }
       }
     }
@@ -145,6 +156,7 @@ export class SnapManager {
       if (!obj.geometry?.attributes?.position || obj.userData?.isImageRef) continue;
 
       const meshData = obj.userData.meshData;
+      if (!meshData) continue;
       const worldMatrix = obj.matrixWorld;
 
       const vAWorld = new THREE.Vector3();
@@ -175,11 +187,13 @@ export class SnapManager {
         const bx = (pB.x * 0.5 + 0.5) * rect.width;
         const by = (-pB.y * 0.5 + 0.5) * rect.height;
 
-        const { t, cx, cy } = this.getClosestPointOnScreenSegment(event.clientX, event.clientY, 
-          ax, ay, bx, by);
+        const mouseX = event.clientX - rect.left;
+        const mouseY = event.clientY - rect.top;
 
-        const dx = cx - event.clientX;
-        const dy = cy - event.clientY;
+        const { t, cx, cy } = this.getClosestPointOnScreenSegment(mouseX, mouseY, ax, ay, bx, by);
+
+        const dx = cx - mouseX;
+        const dy = cy - mouseY;
         const distSq = dx * dx + dy * dy;
 
         if (distSq < minDistSq) {
