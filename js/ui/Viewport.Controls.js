@@ -542,6 +542,13 @@ export default class ViewportControls {
         e.stopPropagation();
         floatingTooltip.hide();
 
+        // Clicking the trigger of an already-open menu closes it
+        if (this.menuOverlay.style.display === 'block' && this.menuOverlay._trigger === menuItem) {
+          this.menuOverlay.style.display = 'none';
+          this.menuOverlay._trigger = null;
+          return;
+        }
+
         const rect = menuItem.getBoundingClientRect();
         this.menuOverlay.style.left = `${rect.left}px`;
         this.menuOverlay.style.top = `${rect.bottom}px`;
@@ -591,6 +598,12 @@ export default class ViewportControls {
         }, 300);
       });
     });
+
+    // Right click anywhere closes the open menu
+    document.addEventListener('contextmenu', () => {
+      this.menuOverlay.style.display = 'none';
+      this.menuOverlay._trigger = null;
+    }, true);
 
     this.menuOverlay.addEventListener('click', (e) => {
       const item = e.target.closest('[data-action]');

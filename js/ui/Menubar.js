@@ -136,6 +136,11 @@ export default class Menubar {
       closeAllMenus();
     });
 
+    // Right click anywhere closes the open menu
+    document.addEventListener('contextmenu', () => {
+      if (document.querySelector('.menu-item.active')) closeAllMenus();
+    }, true);
+
     // Close menu when hovering outside
     let closeTimeout = null;
 
