@@ -293,9 +293,9 @@ export class QuaternionOrbitControls {
 	}
 
 	_panCamera(deltaX, deltaY, scaleFactor = 1) {
-		const eyeDirection = this.eye.clone().normalize();
-		const cameraUp = this.camera.up.clone().normalize();
-		const right = new Vector3().crossVectors(cameraUp, eyeDirection).normalize();
+		this.camera.updateMatrixWorld();
+		const right = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
+		const cameraUp = new Vector3().setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
 
 		let panX, panY;
 
@@ -321,6 +321,7 @@ export class QuaternionOrbitControls {
 		this.camera.position.add(panOffset);
 		this.target.add(panOffset);
 		this.camera.lookAt(this.target);
+		this.eye.subVectors(this.camera.position, this.target);
 	}
 
 	_rotateCamera(deltaX, deltaY, scaleFactor = 1) {

@@ -54,8 +54,10 @@ export default class ControlsManager {
       ortho.up.copy(this.safeUp(eyeNorm));
       ortho.lookAt(target);
 
-      const frustumSize = ortho.userData.frustumSize || 2;
-      ortho.zoom = frustumSize / distance;
+      if (!this.orbit.camera.isOrthographicCamera) {
+        const frustumSize = ortho.userData.frustumSize || 2;
+        ortho.zoom = frustumSize / distance;
+      }
       ortho.updateProjectionMatrix();
 
       this.orbit.camera = ortho;
