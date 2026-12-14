@@ -250,8 +250,12 @@ export default class ViewportControls {
     });
 
     this.signals.focusSelection.add(() => {
-      if (this.modeManager.currentMode === 'edit') {
+      const mode = this.modeManager.currentMode;
+      if (mode === 'edit') {
         this.signals.vertexFocused.dispatch();
+      } else if (mode === 'uv') {
+        this.signals.vertexFocused.dispatch();
+        this.signals.uvFocused.dispatch();
       } else {
         this.signals.objectFocused.dispatch();
       }

@@ -243,9 +243,16 @@ export class KeyHandler {
         } else if (matchesShortcut(event, this.shortcuts['selectAll'])) {
           this.signals.editSelectAll.dispatch();
           handled = true;
+        } else if (matchesShortcut(event, this.shortcuts['focusSelected'])) {
+          if (this.getHoverContext() === 'viewport') {
+            this.signals.vertexFocused.dispatch();
+          } else {
+            this.signals.uvFocused.dispatch();
+          }
+          handled = true;
         } else if (matchesShortcut(event, this.shortcuts['selectLinked'])) {
           const context = this.getHoverContext();
-          
+
           if (context === 'uv') {
             this.signals.mouseUVSelectLinked.dispatch();
             handled = true;

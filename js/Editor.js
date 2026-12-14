@@ -68,6 +68,7 @@ export default class Editor {
       objectFocused: new Signal(),
       originFocused: new Signal(),
       vertexFocused: new Signal(),
+      uvFocused: new Signal(),
       objectChanged: new Signal(),
       objectDeleted: new Signal(),
       objectDuplicated: new Signal(),

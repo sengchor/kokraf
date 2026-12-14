@@ -170,6 +170,8 @@ export class UVEditor {
       this.requestRender();
     });
 
+    this.signals.uvFocused.add(() => this.focusSelection());
+
     this.signals.mouseUVSelectLinked.add(() => {
       if (!this.active) return;
       const { x: mouseX, y: mouseY } = this._getMousePosition(this.lastMouseEvent);
@@ -332,6 +334,52 @@ export class UVEditor {
 
     this.pan.x = newWidth / 2 - centerUV.u * this.zoom;
     this.pan.y = newHeight / 2 + centerUV.v * this.zoom;
+  }
+
+  focusSelection() {
+    if (!this.active) return;
+
+    const meshData = this.getMeshData();
+    const keys = this.uvSelection.vertices;
+    if (!meshData || keys.size === 0) return;
+
+    const topo = this.uvSelection.buildTopology();
+    let minU = Infinity, minV = Infinity, maxU = -Infinity, maxV = -Infinity;
+
+    for (const key of keys) {
+      const point = topo.pointsByKey.get(key);
+      if (!point) continue;
+
+      const { faceId, corner } = point.corners[0];
+      const uv = meshData.uvs.get(faceId)?.[corner] ?? point;
+
+      minU = Math.min(minU, uv.u);
+      maxU = Math.max(maxU, uv.u);
+      minV = Math.min(minV, uv.v);
+      maxV = Math.max(maxV, uv.v);
+    }
+    if (!Number.isFinite(minU)) return;
+
+    const width = this._width || this.canvas.parentElement?.clientWidth || 0;
+    const height = this._height || this.canvas.parentElement?.clientHeight || 0;
+    if (width === 0 || height === 0) return;
+
+    const margin = 70;
+    const minExtent = 0.05;
+    const availW = Math.max(width - margin * 2, 1);
+    const availH = Math.max(height - margin * 2, 1);
+
+    this.zoom = Math.min(
+      availW / Math.max(maxU - minU, minExtent),
+      availH / Math.max(maxV - minV, minExtent)
+    );
+
+    const centerU = (minU + maxU) / 2;
+    const centerV = (minV + maxV) / 2;
+    this.pan.x = width / 2 - centerU * this.zoom;
+    this.pan.y = height / 2 + centerV * this.zoom;
+
+    this.requestRender();
   }
 
   refresh({ resetView = false } = {}) {
