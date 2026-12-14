@@ -30,6 +30,8 @@ export default class ContextMenu {
     this.menuEl = container.querySelector('.context-menu');
     this.wrapper = this.menuEl.closest('.context-menu-wrapper');
 
+    this.setupSubmenus();
+
     const appContainer = document.querySelector('.app-container');
     const canvas = document.querySelector('#three-canvas');
 
@@ -223,5 +225,32 @@ export default class ContextMenu {
 
     this.wrapper.style.left = `${left}px`;
     this.wrapper.style.top = `${top}px`;
+  }
+
+  setupSubmenus() {
+    this.menuEl.querySelectorAll('.item').forEach((item) => {
+      const submenu = item.querySelector(':scope > .submenu');
+      if (!submenu) return;
+
+      item.addEventListener('mouseenter', () => this.positionSubmenu(submenu));
+    });
+  }
+
+  positionSubmenu(submenu) {
+    submenu.classList.remove('up');
+    submenu.style.transform = '';
+
+    const vh = window.innerHeight;
+    let rect = submenu.getBoundingClientRect();
+
+    if (rect.bottom > vh) {
+      submenu.classList.add('up');
+      rect = submenu.getBoundingClientRect();
+
+      if (rect.top < 0) {
+        // Too tall to fit either way: push it down so its top stays on screen
+        submenu.style.transform = `translateY(${-rect.top}px)`;
+      }
+    }
   }
 }

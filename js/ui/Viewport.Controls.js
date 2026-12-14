@@ -619,6 +619,29 @@ export default class ViewportControls {
       this.menuOverlay.style.display = 'none';
     });
 
+    this.menuOverlay.addEventListener('pointerover', (e) => {
+      const item = e.target.closest('.submenu-item');
+      if (!item || item.contains(e.relatedTarget)) return;
+
+      const submenu = item.querySelector(':scope > .submenu.right');
+      if (submenu) this.fitSubmenuVertically(submenu);
+    });
+
     floatingTooltip.addBlocker(() => this.menuOverlay.style.display === 'block');
+  }
+
+  fitSubmenuVertically(submenu) {
+    submenu.classList.remove('up');
+    submenu.style.transform = '';
+
+    const rect = submenu.getBoundingClientRect();
+    if (rect.bottom <= window.innerHeight) return;
+
+    submenu.classList.add('up');
+
+    const flipped = submenu.getBoundingClientRect();
+    if (flipped.top < 0) {
+      submenu.style.transform = `translateY(${-flipped.top}px)`;
+    }
   }
 }

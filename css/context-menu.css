@@ -68,6 +68,7 @@
   left: 0;
   margin-top: 1px;
   padding: 0px;
+  list-style: none;
 }
 
 .context-menu .submenu li {
@@ -91,4 +92,9 @@
 
 .context-menu .item:hover > .submenu.right {
   visibility: visible;
+}
+
+.context-menu .submenu.right.up {
+  top: auto;
+  bottom: -6px;
 }

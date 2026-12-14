@@ -496,6 +496,12 @@
   list-style: none;
 }
 
+.viewport-controls .submenu.right.up,
+.floating-menu-overlay .submenu.right.up {
+  top: auto;
+  bottom: 0px;
+}
+
 .floating-menu-overlay > .submenu {
   position: static;
 }
