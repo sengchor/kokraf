@@ -6,7 +6,7 @@ export class VertexPointMaterial extends THREE.PointsMaterial {
     const { depthBias = 0.002, ...rest } = parameters;
 
     super({
-      size: 3.5,
+      size: 4.0,
       sizeAttenuation: false,
       vertexColors: true,
       ...rest,

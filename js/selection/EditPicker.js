@@ -11,6 +11,15 @@ export default class EditPicker {
     this.raycaster = new THREE.Raycaster();
     this.mouse = new THREE.Vector2();
 
+    this.vertexPickRadiusPx = 60;
+    this.edgePickRadiusPx = 40;
+
+    this._mvp = new THREE.Matrix4();
+    this._mv = new THREE.Matrix4();
+    this._p = new THREE.Vector3();
+    this._a = new THREE.Vector3();
+    this._b = new THREE.Vector3();
+
     this.depthReader = new GPUDepthReader(
       this.renderer.renderer,
       window.innerWidth,
@@ -34,35 +43,33 @@ export default class EditPicker {
   }
 
   // -------------------- Click picking --------------------
-  pickNearestVertexOnMouse(event, camera, threshold = 0.2) {
+  pickNearestVertexOnMouse(event, camera, radiusPx = this.vertexPickRadiusPx) {
     const rect = this.updateMouse(event);
- 
+
     const vertexPoints = this.getHelper('__VertexPoints');
     if (!vertexPoints) return null;
- 
+
     this.raycaster.setFromCamera(this.mouse, camera);
-    this.raycaster.params.Points.threshold = threshold;
- 
-    const vertexHits = this.raycaster.intersectObject(vertexPoints, false);
+
+    const vertexHits = this.getVertexHitsNearCursor(vertexPoints, camera, rect, radiusPx);
     if (vertexHits.length === 0) return null;
  
     const vertexCandidates = this.buildVertexCandidates(vertexHits, vertexPoints);
     const visibleVertices = this.xrayMode ? vertexCandidates : this.filterVisibleVertices(vertexCandidates, camera);
     if (visibleVertices.length === 0) return null;
  
-    return this.pickNearestVertex(visibleVertices, camera, rect);
+    return this.pickNearestVertex(visibleVertices, camera, rect, radiusPx);
   }
  
-  pickNearestEdgeOnMouse(event, camera, threshold = 0.1) {
+  pickNearestEdgeOnMouse(event, camera, radiusPx = this.edgePickRadiusPx) {
     const rect = this.updateMouse(event);
- 
+
     const thinLine = this.getHelper('__EdgeLines');
     if (!thinLine) return null;
- 
+
     this.raycaster.setFromCamera(this.mouse, camera);
-    this.raycaster.params.Line.threshold = threshold;
- 
-    const edgeHits = this.raycaster.intersectObjects([thinLine], false);
+
+    const edgeHits = this.getEdgeHitsNearCursor(thinLine, camera, rect, radiusPx);
     if (edgeHits.length === 0) return null;
  
     const edgeCandidates = this.buildEdgeCandidates(edgeHits, thinLine);
@@ -71,7 +78,7 @@ export default class EditPicker {
       : this.filterVisibleEdgesAtCursor(edgeCandidates, camera);
     if (visibleEdges.length === 0) return null;
  
-    return this.pickNearestEdge(visibleEdges, camera, rect);
+    return this.pickNearestEdge(visibleEdges, radiusPx);
   }
  
   pickNearestFaceOnMouse(event, camera) {
@@ -145,6 +152,88 @@ export default class EditPicker {
     if (visibleFaces.length === 0) return null;
  
     return visibleFaces.map(f => f.faceId);
+  }
+
+  // -------------------- Screen-space candidate gathering --------------------
+  getMousePx(rect) {
+    return {
+      x: (this.mouse.x * 0.5 + 0.5) * rect.width,
+      y: (-this.mouse.y * 0.5 + 0.5) * rect.height,
+    };
+  }
+
+  getVertexHitsNearCursor(vertexPoints, camera, rect, radiusPx) {
+    const pos = vertexPoints.geometry.getAttribute('position');
+    const mvp = this._mvp
+      .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      .multiply(vertexPoints.matrixWorld);
+
+    const mouse = this.getMousePx(rect);
+    const r2 = radiusPx * radiusPx;
+    const p = this._p;
+    const hits = [];
+
+    for (let i = 0; i < pos.count; i++) {
+      p.fromBufferAttribute(pos, i).applyMatrix4(mvp);
+      if (p.z < -1 || p.z > 1) continue; // behind camera or clipped
+
+      const dx = (p.x * 0.5 + 0.5) * rect.width - mouse.x;
+      const dy = (-p.y * 0.5 + 0.5) * rect.height - mouse.y;
+      if (dx * dx + dy * dy <= r2) hits.push({ index: i });
+    }
+
+    return hits;
+  }
+
+  getEdgeHitsNearCursor(thinLine, camera, rect, radiusPx) {
+    const pos = thinLine.geometry.getAttribute('position');
+    const mv = this._mv.multiplyMatrices(camera.matrixWorldInverse, thinLine.matrixWorld);
+    const proj = camera.projectionMatrix;
+    const nearZ = -camera.near;
+
+    const mouse = this.getMousePx(rect);
+    const r2 = radiusPx * radiusPx;
+    const a = this._a;
+    const b = this._b;
+    const hits = [];
+
+    for (let i = 0; i + 1 < pos.count; i += 2) {
+      a.fromBufferAttribute(pos, i).applyMatrix4(mv);
+      b.fromBufferAttribute(pos, i + 1).applyMatrix4(mv);
+
+      // Clip the segment against the near plane (view space looks down -Z)
+      const aIn = a.z <= nearZ;
+      const bIn = b.z <= nearZ;
+      if (!aIn && !bIn) continue;
+      if (!aIn) a.lerp(b, (nearZ - a.z) / (b.z - a.z));
+      else if (!bIn) b.lerp(a, (nearZ - b.z) / (a.z - b.z));
+
+      a.applyMatrix4(proj);
+      b.applyMatrix4(proj);
+
+      const distPxSq = this.distSqToScreenSegment(
+        mouse.x, mouse.y,
+        (a.x * 0.5 + 0.5) * rect.width, (-a.y * 0.5 + 0.5) * rect.height,
+        (b.x * 0.5 + 0.5) * rect.width, (-b.y * 0.5 + 0.5) * rect.height
+      );
+
+      if (distPxSq <= r2) hits.push({ index: i, distPxSq });
+    }
+
+    return hits;
+  }
+
+  distSqToScreenSegment(px, py, x1, y1, x2, y2) {
+    const abx = x2 - x1;
+    const aby = y2 - y1;
+    const abLenSq = abx * abx + aby * aby;
+
+    let t = abLenSq > 0 ? ((px - x1) * abx + (py - y1) * aby) / abLenSq : 0;
+    t = Math.max(0, Math.min(1, t));
+
+    const dx = x1 + abx * t - px;
+    const dy = y1 + aby * t - py;
+    return dx * dx + dy * dy;
   }
 
   // -------------------- Occlusion filtering --------------------
@@ -341,9 +430,9 @@ export default class EditPicker {
   }
 
   // -------------------- Nearest-element resolution (screen space) --------------------
-  pickNearestVertex(vertexHits, camera, rect) {
+  pickNearestVertex(vertexHits, camera, rect, maxDistPx = Infinity) {
     let nearestVertexId = null;
-    let minScreenDistSq = Infinity;
+    let minScreenDistSq = maxDistPx * maxDistPx;
  
     const clickX = (this.mouse.x * 0.5 + 0.5) * rect.width;
     const clickY = (-this.mouse.y * 0.5 + 0.5) * rect.height;
@@ -367,72 +456,20 @@ export default class EditPicker {
     return nearestVertexId;
   }
  
-  pickNearestEdge(edgeHits, camera, rect) {
+  pickNearestEdge(edgeHits, maxDistPx = Infinity) {
     if (!edgeHits || edgeHits.length === 0) return null;
  
     let nearestEdgeId = null;
-    let minDistSq = Infinity;
+    let minDistSq = maxDistPx * maxDistPx;
  
-    edgeHits.forEach(edgeHit => {
-      const result = this.getClosestPointOnScreenLine(edgeHit, camera, rect);
- 
-      if (result.distSq < minDistSq) {
-        minDistSq = result.distSq;
-        nearestEdgeId = result.edgeId;
+    // distPxSq is computed against the near-plane-clipped segment in getEdgeHitsNearCursor
+    for (const edgeHit of edgeHits) {
+      if (edgeHit.distPxSq < minDistSq) {
+        minDistSq = edgeHit.distPxSq;
+        nearestEdgeId = edgeHit.edgeId;
       }
-    });
- 
-    return nearestEdgeId;
-  }
- 
-  getClosestPointOnScreenLine(edgeHit, camera, rect) {
-    // Mouse in pixel coordinates
-    const clickX = (this.mouse.x * 0.5 + 0.5) * rect.width;
-    const clickY = (-this.mouse.y * 0.5 + 0.5) * rect.height;
- 
-    const pA = new THREE.Vector3();
-    const pB = new THREE.Vector3();
- 
-    // Project both endpoints to NDC → screen
-    pA.copy(edgeHit.vA).project(camera);
-    pB.copy(edgeHit.vB).project(camera);
- 
-    const x1 = (pA.x * 0.5 + 0.5) * rect.width;
-    const y1 = (-pA.y * 0.5 + 0.5) * rect.height;
- 
-    const x2 = (pB.x * 0.5 + 0.5) * rect.width;
-    const y2 = (-pB.y * 0.5 + 0.5) * rect.height;
- 
-    // Vector AB and AP
-    const ABx = x2 - x1;
-    const ABy = y2 - y1;
-    const APx = clickX - x1;
-    const APy = clickY - y1;
- 
-    const abLenSq = ABx * ABx + ABy * ABy;
- 
-    // Handle zero-length (rare but safe)
-    let t = 0;
-    if (abLenSq > 0) {
-      t = (APx * ABx + APy * ABy) / abLenSq;
     }
  
-    // Clamp to segment
-    t = Math.max(0, Math.min(1, t));
- 
-    // Closest point
-    const cx = x1 + ABx * t;
-    const cy = y1 + ABy * t;
- 
-    const dx = cx - clickX;
-    const dy = cy - clickY;
- 
-    return {
-      cx,
-      cy,
-      distSq: dx * dx + dy * dy,
-      t,
-      edgeId: edgeHit.edgeId
-    };
+    return nearestEdgeId;
   }
 }

@@ -7,7 +7,6 @@ import { GPUEdgePicker } from '../utils/GPUEdgePicker.js';
 import { worldToScreen } from '../utils/ScreenUtils.js';
 
 const DRAG_THRESHOLD_SQ = 16; // px²
-const VERTEX_SNAP_THRESHOLD = 0.05;
 
 export class KnifeTool {
   constructor(editor) {
@@ -166,7 +165,7 @@ export class KnifeTool {
   }
 
   processMoveEvent(event) {
-    if (!this.editSelection.editedObject) return;
+    if (!this.editSelection.editedObject || !this.active) return;
 
     // No first point yet → preview the hovered vertex only
     if (this.cutPoints.length === 0) {
@@ -233,9 +232,7 @@ export class KnifeTool {
     if (!object) return null;
 
     const meshData = object.userData.meshData;
-    const nearestVertexId = this.editSelection.picker.pickNearestVertexOnMouse(
-      event, this.camera, VERTEX_SNAP_THRESHOLD
-    );
+    const nearestVertexId = this.editSelection.picker.pickNearestVertexOnMouse(event, this.camera);
 
     if (nearestVertexId !== null) {
       const v = meshData.getVertex(nearestVertexId);

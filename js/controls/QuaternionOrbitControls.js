@@ -21,7 +21,7 @@ export class QuaternionOrbitControls {
 		this.movePrev = new Vector2();
 
 		this.rotateSpeed = 3.5;
-		this.zoomSpeed = 2.0;
+		this.zoomSpeed = 1.5;
 		this.panSpeed = 0.8;
 
 		this.eye = new Vector3();
