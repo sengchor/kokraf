@@ -21,6 +21,9 @@ const EDGE_WIDTH_MARKED = 1.5;
 
 const EMPTY_SET = new Set();
 
+const STATE_UNSELECTED = 0;
+const STATE_SELECTED = 1;
+
 export default class EditHelpers {
   constructor(editor) {
     this.editor = editor;
@@ -84,7 +87,8 @@ export default class EditHelpers {
     const pointGeometry = new THREE.BufferGeometry();
     pointGeometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     pointGeometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    pointGeometry.setAttribute('vertexId', new THREE.Uint16BufferAttribute(vertexIds, 1));
+    pointGeometry.setAttribute('vertexId', new THREE.Uint32BufferAttribute(vertexIds, 1));
+    pointGeometry.setAttribute('state', new THREE.Float32BufferAttribute(new Float32Array(vertexIds.length), 1));
 
     const pointMaterial = new VertexPointMaterial();
 
@@ -144,10 +148,12 @@ export default class EditHelpers {
     const instanceColorStart = new THREE.InstancedBufferAttribute(new Float32Array(edgeIdList.length * 3).fill(0), 3);
     const instanceColorEnd = new THREE.InstancedBufferAttribute(new Float32Array(edgeIdList.length * 3).fill(0), 3);
     const instanceWidth = new THREE.InstancedBufferAttribute(new Float32Array(edgeIdList.length).fill(EDGE_WIDTH_DEFAULT), 1);
+    const instanceState = new THREE.InstancedBufferAttribute(new Float32Array(edgeIdList.length), 1);
 
     fatGeo.setAttribute('instanceColorStart', instanceColorStart);
     fatGeo.setAttribute('instanceColorEnd', instanceColorEnd);
     fatGeo.setAttribute('instanceWidth', instanceWidth);
+    fatGeo.setAttribute('instanceState', instanceState);
 
     const fatLine = new LineSegments2(fatGeo, fatMat);
     fatLine.computeLineDistances();
@@ -429,17 +435,21 @@ export default class EditHelpers {
     if (!vertexPoints) return;
 
     const colors = vertexPoints.geometry.getAttribute('color');
+    const states = vertexPoints.geometry.getAttribute('state');
     const indices = vertexPoints.geometry.getAttribute('vertexId');
 
     for (let i = 0; i < indices.count; i++) {
       if (selectedVertexIds.has(indices.getX(i))) {
         colors.setXYZ(i, 1, 1, 1);
+        states.setX(i, STATE_SELECTED);
       } else {
         colors.setXYZ(i, 0, 0, 0);
+        states.setX(i, STATE_UNSELECTED);
       }
     }
 
     colors.needsUpdate = true;
+    states.needsUpdate = true;
   }
 
   _getEdgeColor(edgeId, isSelected, seamIds, sharpIds) {
@@ -460,6 +470,7 @@ export default class EditHelpers {
     const colorStart = fatLine.geometry.getAttribute('instanceColorStart');
     const colorEnd = fatLine.geometry.getAttribute('instanceColorEnd');
     const width = fatLine.geometry.getAttribute('instanceWidth');
+    const state = fatLine.geometry.getAttribute('instanceState');
 
     for (const edgeId of edgeIdList) {
       const idx = edgeIdToBufferIndex.get(edgeId);
@@ -471,6 +482,8 @@ export default class EditHelpers {
       colorStart.setXYZ(idx, c[0], c[1], c[2]);
       colorEnd.setXYZ(idx, c[0], c[1], c[2]);
 
+      if (state) state.setX(idx, isSelected ? STATE_SELECTED : STATE_UNSELECTED);
+
       if (width) {
         const isMarked = seamIds?.has(edgeId) || sharpIds?.has(edgeId);
         width.setX(idx, isMarked ? EDGE_WIDTH_MARKED : EDGE_WIDTH_DEFAULT);
@@ -480,6 +493,7 @@ export default class EditHelpers {
     colorStart.needsUpdate = true;
     colorEnd.needsUpdate = true;
     if (width) width.needsUpdate = true;
+    if (state) state.needsUpdate = true;
   }
 
   applyEdgeHighlight(selectedEdgeIds) {
@@ -524,10 +538,13 @@ export default class EditHelpers {
     const vertexPoints = this.sceneManager.sceneHelpers.getObjectByName('__VertexPoints');
     if (vertexPoints) {
       const colors = vertexPoints.geometry.attributes.color;
+      const states = vertexPoints.geometry.attributes.state;
       for (let i = 0; i < colors.count; i++) {
         colors.setXYZ(i, 0, 0, 0);
+        states.setX(i, STATE_UNSELECTED);
       }
       colors.needsUpdate = true;
+      states.needsUpdate = true;
     }
 
     const fatLine = this.sceneManager.sceneHelpers.getObjectByName('__EdgeLinesVisual');
