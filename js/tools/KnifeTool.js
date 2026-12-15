@@ -7,6 +7,8 @@ import { GPUEdgePicker } from '../utils/GPUEdgePicker.js';
 import { worldToScreen } from '../utils/ScreenUtils.js';
 
 const DRAG_THRESHOLD_SQ = 16; // px²
+const EDGE_SNAP_RADIUS_PX = 20;
+const ENDPOINT_SNAP_RADIUS_PX = 10;
 
 export class KnifeTool {
   constructor(editor) {
@@ -231,32 +233,71 @@ export class KnifeTool {
     const object = this.editSelection.editedObject;
     if (!object) return null;
 
-    const meshData = object.userData.meshData;
-    const nearestVertexId = this.editSelection.picker.pickNearestVertexOnMouse(event, this.camera);
+    const edgeSnap = this.pickEdgeSnap(event, object);
+    if (edgeSnap) return edgeSnap;
 
-    if (nearestVertexId !== null) {
-      const v = meshData.getVertex(nearestVertexId);
-      return {
-        position: new THREE.Vector3().copy(v.position).applyMatrix4(object.matrixWorld),
-        snapVertexId: nearestVertexId,
-      };
-    }
+    const nearestVertexId = this.editSelection.picker.pickNearestVertexOnMouse(event, this.camera);
+    if (nearestVertexId !== null) return this.makeVertexSnap(object, nearestVertexId);
 
     if (!allowSurface) return null;
 
     const hit = this.getMouseIntersect(event);
-    return hit ? { position: hit.point.clone(), snapVertexId: null } : null;
+    return hit ? { position: hit.point.clone(), snapVertexId: null, snapEdgeId: null } : null;
+  }
+
+  makeVertexSnap(object, vertexId) {
+    const v = object.userData.meshData.getVertex(vertexId);
+    return {
+      position: new THREE.Vector3().copy(v.position).applyMatrix4(object.matrixWorld),
+      snapVertexId: vertexId,
+      snapEdgeId: null,
+    };
+  }
+
+  pickEdgeSnap(event, object) {
+    const edgeId = this.editSelection.picker.pickNearestEdgeOnMouse(event, this.camera, EDGE_SNAP_RADIUS_PX);
+    if (edgeId === null || edgeId === undefined) return null;
+
+    const meshData = object.userData.meshData;
+    const edge = meshData.edges.get(edgeId);
+    if (!edge) return null;
+
+    const p1 = new THREE.Vector3().copy(meshData.getVertex(edge.v1Id).position).applyMatrix4(object.matrixWorld);
+    const p2 = new THREE.Vector3().copy(meshData.getVertex(edge.v2Id).position).applyMatrix4(object.matrixWorld);
+
+    const rect = this.setRayFromEvent(event);
+    const onEdge = new THREE.Vector3();
+    this.raycaster.ray.distanceSqToSegment(p1, p2, null, onEdge);
+
+    const sOn = this.toScreenPx(onEdge, rect);
+    const d1 = sOn.distanceToSquared(this.toScreenPx(p1, rect));
+    const d2 = sOn.distanceToSquared(this.toScreenPx(p2, rect));
+
+    if (Math.min(d1, d2) <= ENDPOINT_SNAP_RADIUS_PX * ENDPOINT_SNAP_RADIUS_PX) {
+      return this.makeVertexSnap(object, d1 <= d2 ? edge.v1Id : edge.v2Id);
+    }
+
+    return { position: onEdge, snapVertexId: null, snapEdgeId: edgeId };
+  }
+
+  setRayFromEvent(event) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+    this.raycaster.setFromCamera(this.mouse, this.camera);
+    return rect;
+  }
+
+  toScreenPx(world, rect) {
+    const ndc = world.clone().project(this.camera);
+    return new THREE.Vector2((ndc.x * 0.5 + 0.5) * rect.width, (-ndc.y * 0.5 + 0.5) * rect.height);
   }
 
   getMouseIntersect(event) {
     const object = this.editSelection.editedObject;
     if (!object) return null;
 
-    const rect = this.renderer.domElement.getBoundingClientRect();
-    this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-    this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-
-    this.raycaster.setFromCamera(this.mouse, this.camera);
+    this.setRayFromEvent(event);
 
     const intersects = this.raycaster.intersectObject(object, false);
     if (intersects.length > 0) return intersects[0];

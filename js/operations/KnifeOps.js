@@ -63,9 +63,8 @@ export class KnifeOps {
     const bPos = bCut.position;
     const points = [];
 
-    if (aCut.snapVertexId !== null) {
-      points.push({ position: aPos.clone(), edge: null, snapVertexId: aCut.snapVertexId });
-    }
+    const startPoint = KnifeOps.endpointToPlanPoint(meshData, aCut);
+    if (startPoint) points.push(startPoint);
 
     const midPoint = new THREE.Vector3().addVectors(aPos, bPos).multiplyScalar(0.5);
 
@@ -83,8 +82,11 @@ export class KnifeOps {
 
     const skipVIdA = aCut.snapVertexId;
     const skipVIdB = bCut.snapVertexId;
+    const skipEdgeIds = new Set([aCut.snapEdgeId, bCut.snapEdgeId].filter(id => id != null));
 
     for (const edgeId of candidateEdgeIds) {
+      if (skipEdgeIds.has(edgeId)) continue;
+
       const edge = meshData.edges.get(edgeId);
       if (!edge) continue;
 
@@ -103,11 +105,33 @@ export class KnifeOps {
       points.push({ position: intersection, edge, snapVertexId: null });
     }
 
-    if (bCut.snapVertexId !== null) {
-      points.push({ position: bPos.clone(), edge: null, snapVertexId: bCut.snapVertexId });
-    }
+    const endPoint = KnifeOps.endpointToPlanPoint(meshData, bCut);
+    if (endPoint) points.push(endPoint);
 
     return { a: aCut, b: bCut, points: KnifeOps.dedupePoints(points, aPos) };
+  }
+
+  static endpointToPlanPoint(meshData, cut) {
+    if (cut.snapVertexId != null) {
+      return { position: cut.position.clone(), edge: null, snapVertexId: cut.snapVertexId };
+    }
+    if (cut.snapEdgeId != null) {
+      const edge = meshData.edges.get(cut.snapEdgeId);
+      if (edge) return { position: cut.position.clone(), edge, snapVertexId: null };
+    }
+    return null;
+  }
+
+  static isAlongSingleEdge(meshData, a, b) {
+    const check = (edgeEnd, other) => {
+      if (edgeEnd.snapEdgeId == null) return false;
+      if (edgeEnd.snapEdgeId === other.snapEdgeId) return true;
+      if (other.snapVertexId == null) return false;
+
+      const edge = meshData.edges.get(edgeEnd.snapEdgeId);
+      return !!edge && (edge.v1Id === other.snapVertexId || edge.v2Id === other.snapVertexId);
+    };
+    return check(a, b) || check(b, a);
   }
 
   static isIntersectionWithinScreenSegment(a, b, intersection, camera) {
@@ -142,7 +166,8 @@ export class KnifeOps {
   static matchesExistingPolyline(meshData, matrixWorld, plan) {
     const { a, b, points } = plan;
 
-    if (a.snapVertexId !== null && a.snapVertexId === b.snapVertexId) return true;
+    if (a.snapVertexId != null && a.snapVertexId === b.snapVertexId) return true;
+    if (KnifeOps.isAlongSingleEdge(meshData, a, b)) return true;
 
     const invMatrix = new THREE.Matrix4().copy(matrixWorld).invert();
     const vertexIds = [];
