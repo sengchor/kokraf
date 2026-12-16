@@ -44,6 +44,7 @@ import { CommandRegistry } from './agent/CommandRegistry.js';
 import { registerAgentCommands } from './agent/AgentCommands.js';
 import { AgentBridge } from './agent/mcp/AgentBridge.js';
 import MirrorManager from './core/MirrorManager.js';
+import { DragAndDrop } from './io/loaders/DragAndDrop.js';
 
 export default class Editor {
   constructor() {
@@ -177,6 +178,7 @@ export default class Editor {
     this.snapManager = new SnapManager(this);
     this.mirrorManager = new MirrorManager(this);
     this.clipboardManager = new ClipboardManager(this);
+    this.dragAndDrop = new DragAndDrop(this);
 
     // Helpers
     this.viewportViewHelper = new ViewportViewHelper(this);

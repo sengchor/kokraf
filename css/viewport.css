@@ -1,0 +1,28 @@
+#drop-zone {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+
+  font-family: sans-serif;
+  font-size: 18px;
+
+  align-items: center;
+  justify-content: center;
+
+  width: calc(100% - 50px);
+  height: calc(100% - 110px);
+  padding: 1em;
+
+  border: 2px solid #ffffff;
+  border-radius: 4px;
+  color: #ffffff;
+  mix-blend-mode: difference;
+  z-index: 20;
+
+  display: none;
+}
+
+#drop-zone.active {
+  display:flex;
+}
