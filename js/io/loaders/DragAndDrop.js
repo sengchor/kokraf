@@ -1,11 +1,13 @@
 import { Loader } from './Loader.js'
+import { AddObjectCommand } from '../../commands/AddObjectCommand.js';
 
 const MODEL_TYPES = ["model/obj", "model/gltf-binary", "model/gltf+json"];
-const REJECT_TYPE = /^(image|video|audio|font)\/|^application\/(pdf|zip|x-zip-compressed|msword|vnd\.)/;
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
 
 export class DragAndDrop {
   constructor(editor) {
     this.editor = editor;
+    this.objectFactory = editor.objectFactory;
     this.dragDepth = 0;
 
     this.dropZone = document.getElementById('drop-zone');
@@ -49,21 +51,26 @@ export class DragAndDrop {
     this.hide();
   }
 
-  dropHandler(e) {
+  async dropHandler(e) {
     e.preventDefault();
 
     const files = [...e.dataTransfer.files];
-    const loadable = [".obj", ".glb", ".gltf"];
+    const imageType = e.target.closest('[data-image]')?.dataset.image ?? 'default';
+
+    const loadableModel = [".obj", ".glb", ".gltf"];
+    const loadableImage = [".png", ".jpg", ".jpeg", ".webp"];
+    const allLoadable = [...loadableModel, ...loadableImage];
     const ext = (f) => f.name.split('.').pop().toLowerCase();
 
-    const modelFiles = files.filter((f) => loadable.includes(`.${ext(f)}`));
+    const modelFiles = files.filter((f) => loadableModel.includes(`.${ext(f)}`));
+    const imageFiles = files.filter((f) => loadableImage.includes(`.${ext(f)}`));
     const unsupported = files.filter(
-      (f) => !loadable.includes(`.${ext(f)}`) && ext(f) !== 'bin'
+      (f) => !allLoadable.includes(`.${ext(f)}`) && ext(f) !== 'bin'
     );
-
-    if (modelFiles.length === 0) {
+    
+    if (modelFiles.length === 0 && imageFiles.length === 0) {
       const names = files.map((f) => f.name).join(', ');
-      alert(`Unsupported file format: ${names}. Supported formats: ${loadable.join(', ')}`);
+      alert(`Unsupported file format: ${names}. Supported formats: ${allLoadable.join(', ')}`);
       return;
     }
 
@@ -75,6 +82,16 @@ export class DragAndDrop {
     for (const file of modelFiles) {
       loader.load(file, files.filter((f) => f !== file));
     }
+
+    for (const file of imageFiles) {
+      try {
+        const imageRef = await this.objectFactory.createImageRef(imageType, file);
+        this.editor.execute(new AddObjectCommand(this.editor, imageRef));
+      } catch (err) {
+        console.error(err);
+        alert(`Failed to load image: ${file.name}`);
+      }
+    }
   }
 
   dragOverHandler(e) {
@@ -82,7 +99,7 @@ export class DragAndDrop {
     e.preventDefault();
 
     const items = [...e.dataTransfer.items];
-    e.dataTransfer.dropEffect = items.some((item) => this.mightBeModel(item))
+    e.dataTransfer.dropEffect = items.some((item) => this.mightBeSupportedFile(item))
       ? "copy"
       : "none";
   }
@@ -99,9 +116,11 @@ export class DragAndDrop {
     }
   }
 
-  mightBeModel(item) {
+  mightBeSupportedFile(item) {
     if (item.kind !== "file") return false;
-    if (item.type === "" || MODEL_TYPES.includes(item.type)) return true;
-    return !REJECT_TYPE.test(item.type);
+    if (item.type === "") return true;
+
+    return MODEL_TYPES.includes(item.type) ||
+          IMAGE_TYPES.includes(item.type);
   }
 }
