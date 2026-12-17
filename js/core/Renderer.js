@@ -84,8 +84,11 @@ export default class Renderer {
 
   loadHDRI(url) {
     if (!this.config.get('hdri')) return;
-    if (this._hdriEnvironment || this._hdriLoading) return;
- 
+
+    const hdriUrl = url || this.config.get('hdriPath') || 'assets/textures/hdri/evening_road_01_puresky_1k.hdr';
+    if (hdriUrl === this._hdriUrl && (this._hdriEnvironment || this._hdriLoading)) return;
+
+    this._hdriUrl = hdriUrl;
     this._hdriLoading = true;
  
     if (!this._pmremGenerator) {
@@ -93,18 +96,20 @@ export default class Renderer {
       this._pmremGenerator.compileEquirectangularShader();
     }
  
-    const hdriUrl = url || this.config.get('hdriPath') || 'assets/textures/hdri/evening_road_01_puresky_1k.hdr';
- 
     new RGBELoader().load(
       hdriUrl,
       (hdrTexture) => {
+        if (hdriUrl !== this._hdriUrl) { hdrTexture.dispose(); return; }
+
         const envMap = this._pmremGenerator.fromEquirectangular(hdrTexture).texture;
         hdrTexture.dispose();
  
+        const old = this._hdriEnvironment;
         this._hdriEnvironment = envMap;
         this._hdriLoading = false;
  
         this.signals.hdriEnvironmentLoaded.dispatch(envMap);
+        old?.dispose();
       },
       undefined,
       (err) => {

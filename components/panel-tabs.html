@@ -47,6 +47,12 @@
         <span class="label">HDRI</span>
         <input type="checkbox" id="hdri" checked />
       </li>
+      <li class="setting-option hdri-setting">
+        <button type="button" class="hdri-preview" id="hdri-preview"
+                aria-haspopup="listbox" aria-expanded="false" title="Studio">
+          <img id="hdri-preview-img" alt="Studio" />
+        </button>
+      </li>
     </ul>
     <div class="panel-divider"></div>
     <ul class="project-settings-list">
@@ -103,7 +109,7 @@
         <div class="setting-right">
           <input type="checkbox" id="persistent" />
           <span class="label" style="min-width: 0px; margin: 3px;">Persistent</span>
-        <div>
+        </div>
       </li>
       <ul class="outliner-list" id="history-list" style="height: 200px; margin: 5px 1px">
       </ul>
@@ -114,4 +120,19 @@
   </div>
 
   <div class="panel-content" id="agent-tab" style="display: none;"></div>
+</div>
+
+<div class="hdri-popup" id="hdri-popup" role="listbox" aria-label="HDRI environment" hidden>
+  <button type="button" class="hdri-ball selected" role="option" aria-selected="true"
+          data-hdri="studio" data-src="assets/textures/hdri/evening_road_01_puresky_1k.hdr" title="Studio"><img alt="Studio" /></button>
+  <button type="button" class="hdri-ball" role="option" aria-selected="false"
+          data-hdri="city" data-src="assets/textures/hdri/evening_road_01_puresky_1k.hdr" title="City"><img alt="City" /></button>
+  <button type="button" class="hdri-ball" role="option" aria-selected="false"
+          data-hdri="courtyard" data-src="assets/textures/hdri/evening_road_01_puresky_1k.hdr" title="Courtyard"><img alt="Courtyard" /></button>
+  <button type="button" class="hdri-ball" role="option" aria-selected="false"
+          data-hdri="forest" data-src="assets/textures/hdri/evening_road_01_puresky_1k.hdr" title="Forest"><img alt="Forest" /></button>
+  <button type="button" class="hdri-ball" role="option" aria-selected="false"
+          data-hdri="interior" data-src="assets/textures/hdri/evening_road_01_puresky_1k.hdr" title="Interior"><img alt="Interior" /></button>
+  <button type="button" class="hdri-ball" role="option" aria-selected="false"
+          data-hdri="night" data-src="assets/textures/hdri/evening_road_01_puresky_1k.hdr" title="Night"><img alt="Night" /></button>
 </div>

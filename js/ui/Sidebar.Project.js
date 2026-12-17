@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
+import { HdriThumbnailer } from '../materials/HdriThumbnailer.js';
 
 export class SidebarProject {
   constructor(editor) {
@@ -20,6 +21,10 @@ export class SidebarProject {
     this.heightInput = document.getElementById('image-height');
     this.renderImageBtn = document.getElementById('image-render-button');
 
+    this.hdriPreview = document.getElementById('hdri-preview');
+    this.hdriPreviewImg = document.getElementById('hdri-preview-img');
+    this.hdriPopup = document.getElementById('hdri-popup');
+
     this.setupShadingUI();
     this.init();
   }
@@ -27,6 +32,7 @@ export class SidebarProject {
   init() {
     this.initRendererSettingsUI();
     this.initImageRenderUI();
+    this.initHdriUI();
   }
 
   setupShadingUI() {
@@ -188,5 +194,90 @@ export class SidebarProject {
     });
 
     return valid;
+  }
+
+  openHdriPopup() {
+    this.loadHdriThumbnails();
+
+    const r = this.hdriPreview.getBoundingClientRect();
+    this.hdriPopup.hidden = false;
+    this.hdriPopup.style.top = `${r.bottom + 2}px`;
+    this.hdriPopup.style.right = `${window.innerWidth - r.right}px`;
+
+    const p = this.hdriPopup.getBoundingClientRect();
+    if (p.bottom > window.innerHeight) this.hdriPopup.style.top = `${r.top - p.height - 2}px`;
+
+    this.hdriPreview.setAttribute('aria-expanded', 'true');
+    document.body.classList.add('hdri-popup-open');
+  }
+
+  closeHdriPopup() {
+    if (this.hdriPopup.hidden) return;
+    this.hdriPopup.hidden = true;
+    this.hdriPreview.setAttribute('aria-expanded', 'false');
+    document.body.classList.remove('hdri-popup-open');
+  }
+
+  initHdriUI() {
+    document.body.appendChild(this.hdriPopup);
+
+    this.hdriThumbnailer = new HdriThumbnailer({ sphereSize: 192, panoWidth: 640 });
+    this.hdriBalls = [...this.hdriPopup.querySelectorAll('.hdri-ball[data-src]')];
+
+    const saved = this.config.get('hdriPath');
+    const initial = this.hdriBalls.find((b) => b.dataset.src === saved) ?? this.hdriBalls[0];
+    if (initial) this.selectHdriBall(initial, false);
+
+    const close = () => this.closeHdriPopup();
+
+    this.hdriPreview.addEventListener('click', () =>
+      this.hdriPopup.hidden ? this.openHdriPopup() : this.closeHdriPopup()
+    );
+    document.addEventListener('pointerdown', (e) => {
+      if (!this.hdriPopup.hidden && !this.hdriPopup.contains(e.target) && !this.hdriPreview.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+    document.getElementById('right-panel-container').addEventListener('scroll', close);
+    window.addEventListener('resize', close);
+
+    this.hdriPopup.addEventListener('click', (e) => {
+      const ball = e.target.closest('.hdri-ball[data-src]');
+      if (!ball) return;
+      close();
+      this.selectHdriBall(ball, true);
+    });
+  }
+
+  selectHdriBall(ball, apply) {
+    this.hdriBalls.forEach((b) => {
+      const on = b === ball;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-selected', on);
+    });
+    this.hdriPreview.title = this.hdriPreviewImg.alt = ball.title;
+
+    this.hdriThumbnailer.render(ball.dataset.src)
+      .then(({ sphere, panorama }) => {
+        ball.querySelector('img').src = sphere;
+        if (ball.classList.contains('selected')) this.hdriPreviewImg.src = panorama;
+      })
+      .catch((err) => console.error('HDRI thumbnail failed:', ball.dataset.src, err));
+
+    if (apply) {
+      this.config.set('hdriPath', ball.dataset.src);
+      this.editor.renderer.loadHDRI(ball.dataset.src);
+    }
+  }
+
+  loadHdriThumbnails() {
+    if (this._hdriThumbsRequested) return;
+    this._hdriThumbsRequested = true;
+
+    const jobs = this.hdriBalls.map((ball) =>
+      this.hdriThumbnailer.render(ball.dataset.src).then(({ sphere }) => {
+        ball.querySelector('img').src = sphere;
+      })
+    );
+    Promise.allSettled(jobs).then(() => this.hdriThumbnailer.dispose());
   }
 }
