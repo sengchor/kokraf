@@ -10,6 +10,7 @@ export default class Config {
       shadowType: 1, // PCF
       tonemapping: 0, // NoToneMapping
       hdri: true,
+      hdriPath: 'assets/textures/hdri/citrus_orchard_road_puresky_2k.hdr',
       shortcuts: {
         select: 'w',
         translate: 'g',
@@ -42,8 +43,8 @@ export default class Config {
       history: false,
     };
 
-    this.storage = {};
-    this.loadSettings();
+    this.storage = { ...this.defaults };
+    this.ready = this.loadSettings();
   }
 
   async loadSettings() {

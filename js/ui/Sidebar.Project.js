@@ -26,13 +26,14 @@ export class SidebarProject {
     this.hdriPopup = document.getElementById('hdri-popup');
 
     this.setupShadingUI();
-    this.init();
+    this.config.ready.then(() => this.init());
   }
 
   init() {
     this.initRendererSettingsUI();
     this.initImageRenderUI();
     this.initHdriUI();
+    this.syncHdriUI();
   }
 
   setupShadingUI() {
@@ -224,10 +225,6 @@ export class SidebarProject {
     this.hdriThumbnailer = new HdriThumbnailer({ sphereSize: 192, panoWidth: 640 });
     this.hdriBalls = [...this.hdriPopup.querySelectorAll('.hdri-ball[data-src]')];
 
-    const saved = this.config.get('hdriPath');
-    const initial = this.hdriBalls.find((b) => b.dataset.src === saved) ?? this.hdriBalls[0];
-    if (initial) this.selectHdriBall(initial, false);
-
     const close = () => this.closeHdriPopup();
 
     this.hdriPreview.addEventListener('click', () =>
@@ -244,29 +241,41 @@ export class SidebarProject {
       const ball = e.target.closest('.hdri-ball[data-src]');
       if (!ball) return;
       close();
-      this.selectHdriBall(ball, true);
+      this.selectHdriBall(ball);
     });
   }
 
-  selectHdriBall(ball, apply) {
+  syncHdriUI() {
+    const url = this.editor.renderer.hdriUrl ?? this.config.get('hdriPath');
+    if (!url) return;
+    const ball = this.hdriBalls.find((b) => b.dataset.src === url) ?? null;
+    this.markHdriSelected(ball, url);
+  }
+
+  markHdriSelected(ball, url) {
     this.hdriBalls.forEach((b) => {
       const on = b === ball;
       b.classList.toggle('selected', on);
       b.setAttribute('aria-selected', on);
     });
-    this.hdriPreview.title = this.hdriPreviewImg.alt = ball.title;
 
-    this.hdriThumbnailer.render(ball.dataset.src)
+    const title = ball?.title ?? url.split('/').pop().replace(/\.(hdr|exr)$/i, '');
+    this.hdriPreview.title = this.hdriPreviewImg.alt = title;
+
+    this._hdriPreviewUrl = url;
+    this.hdriThumbnailer.render(url)
       .then(({ sphere, panorama }) => {
-        ball.querySelector('img').src = sphere;
-        if (ball.classList.contains('selected')) this.hdriPreviewImg.src = panorama;
+        if (ball) ball.querySelector('img').src = sphere;
+        if (this._hdriPreviewUrl === url) this.hdriPreviewImg.src = panorama;
       })
-      .catch((err) => console.error('HDRI thumbnail failed:', ball.dataset.src, err));
+      .catch((err) => console.error('HDRI thumbnail failed:', url, err));
+  }
 
-    if (apply) {
-      this.config.set('hdriPath', ball.dataset.src);
-      this.editor.renderer.loadHDRI(ball.dataset.src);
-    }
+  selectHdriBall(ball) {
+    const url = ball.dataset.src;
+    this.markHdriSelected(ball, url);
+    this.config.set('hdriPath', url);
+    this.editor.renderer.loadHDRI(url);
   }
 
   loadHdriThumbnails() {

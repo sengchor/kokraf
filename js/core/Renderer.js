@@ -82,10 +82,14 @@ export default class Renderer {
     this.outline.render(scene, camera);
   }
 
+  get hdriUrl() {
+    return this._hdriUrl ?? null;
+  }
+
   loadHDRI(url) {
     if (!this.config.get('hdri')) return;
 
-    const hdriUrl = url || this.config.get('hdriPath') || 'assets/textures/hdri/evening_road_01_puresky_1k.hdr';
+    const hdriUrl = url || this.config.get('hdriPath') || this.config.defaults.hdriPath;
     if (hdriUrl === this._hdriUrl && (this._hdriEnvironment || this._hdriLoading)) return;
 
     this._hdriUrl = hdriUrl;
