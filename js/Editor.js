@@ -292,7 +292,7 @@ export default class Editor {
     this.renderer.clearAll();
     this.renderer.renderViewport(this.renderer.renderer, this.cameraManager.camera);
     this.renderer.renderWithOutline(this.sceneManager.mainScene, this.cameraManager.camera);
-    this.renderer.render(this.sceneManager.sceneHelpers, this.cameraManager.camera);
+    this.renderer.renderHelpers(this.cameraManager.camera);
     this.renderer.render(this.sceneManager.sceneEditorHelpers, this.cameraManager.camera);
 
     const viewHelperAnimating = this.viewportViewHelper.viewHelper.animating;

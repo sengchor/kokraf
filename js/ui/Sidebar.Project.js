@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
 import { HdriThumbnailer } from '../materials/HdriThumbnailer.js';
+import { Outline } from '../core/Outline.js';
 
 export class SidebarProject {
   constructor(editor) {
@@ -24,6 +25,7 @@ export class SidebarProject {
     this.hdriPreview = document.getElementById('hdri-preview');
     this.hdriPreviewImg = document.getElementById('hdri-preview-img');
     this.hdriPopup = document.getElementById('hdri-popup');
+    this.imageOverlays = document.getElementById('image-overlays');
 
     this.setupShadingUI();
     this.config.ready.then(() => this.init());
@@ -78,6 +80,32 @@ export class SidebarProject {
     });
   }
 
+  renderOverlays(renderer, camera, { outline = null, depthPrepass = false } = {}) {
+    const { mainScene, sceneHelpers, sceneEditorHelpers, gridHelper } = this.editor.sceneManager;
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+
+    if (depthPrepass) {
+      const color = renderer.state.buffers.color;
+      renderer.clearDepth();
+      color.setMask(false);
+      color.setLocked(true);
+      renderer.render(mainScene, camera);
+      color.setLocked(false);
+      color.setMask(true);
+    }
+
+    outline?.render(mainScene, camera);
+
+    gridHelper.updateUniforms(camera);
+    const restore = this.renderer.hideActiveCameraHelper();
+    renderer.render(sceneHelpers, camera);
+    restore();
+    renderer.render(sceneEditorHelpers, camera);
+
+    renderer.autoClear = autoClear;
+  }
+
   renderImage() {
     const width = Math.max(1, Math.min(10000, parseInt(this.widthInput.value || 0)));
     const height = Math.max(1, Math.min(10000, parseInt(this.heightInput.value || 0)));
@@ -89,12 +117,14 @@ export class SidebarProject {
     const scene = this.editor.sceneManager.mainScene;
     const baseCamera = this.editor.cameraManager.camera;
     const renderCamera = baseCamera.clone();
-    renderCamera.aspect = width / height;
-    renderCamera.updateProjectionMatrix();
+    this.renderer.fitCameraAspect(renderCamera, width / height);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(window.devicePixelRatio);
     renderer.setSize(width, height);
+    this.applyRenderSettings(renderer);
+
+    const hdr = this.config.get('hdri') ? this.editor.renderer.hdriTexture : null;
 
     if (this.shadingSelect.value === 'realistic' && !this.validateSceneMaterials(scene)) {
       alert('Only MeshStandardMaterial / MeshPhysicalMaterial are supported.');
@@ -104,17 +134,37 @@ export class SidebarProject {
     const output = this.openRenderPopup(renderer, width, height);
     if (!output) return;
 
-    if (this.shadingSelect.value === 'solid') {
-      renderer.render(scene, renderCamera);
-    } else if (this.shadingSelect.value === 'realistic') {
-      this.startPathTracer(scene, renderCamera, renderer, output);
+    const overlays = this.imageOverlays.checked;
+    let outline = null;
+    if (overlays) {
+      outline = new Outline(renderer);
+      outline.setSize(width * window.devicePixelRatio, height * window.devicePixelRatio);
     }
 
-    renderer.dispose();
-    renderCamera.removeFromParent();
+    if (this.shadingSelect.value === 'solid') {
+      let envMap = null;
+      if (hdr) {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        envMap = pmrem.fromEquirectangular(hdr).texture;
+        pmrem.dispose();
+      }
+
+      const prevEnv = scene.environment;
+      scene.environment = envMap;
+      renderer.render(scene, renderCamera);
+      scene.environment = prevEnv;
+
+      if (overlays) this.renderOverlays(renderer, renderCamera, { outline });
+
+      envMap?.dispose();
+      outline?.dispose();
+      renderer.dispose();
+    } else if (this.shadingSelect.value === 'realistic') {
+      this.startPathTracer(scene, renderCamera, renderer, output, overlays, outline, hdr);
+    }
   }
 
-  startPathTracer(scene, camera, renderer, output) {
+  startPathTracer(scene, camera, renderer, output, overlays = false, outline = null, hdr = null) {
     // Build a progress overlay in the pop‑up
     const status = document.createElement('div');
     status.style.cssText = `
@@ -125,25 +175,34 @@ export class SidebarProject {
 
     // Init the path‑tracer
     const tracer = new WebGLPathTracer(renderer);
+
+    const prevEnv = scene.environment;
+    scene.environment = hdr;
     tracer.setScene(scene, camera);
+    scene.environment = prevEnv;
     tracer.tiles.set(3, 3);
     const maxSamples = Math.max(5, Math.min(8192,
                       parseInt(this.samplesInput?.value ?? 64)));
+    
+    const cleanup = () => {
+      tracer.dispose();
+      outline?.dispose();
+      renderer.dispose();
+    };
 
-    // Progressive render loop
-    function sample() {
-
-      if (output.closed) return;
+    const sample = () => {
+      if (output.closed) { cleanup(); return; }
 
       tracer.renderSample();
-      const s = tracer.samples;
+      if (overlays) this.renderOverlays(renderer, camera, { outline, depthPrepass: true });
 
+      const s = tracer.samples;
       const pct = Math.floor(s / maxSamples * 100);
-      status.textContent = `${s} / ${maxSamples} (${pct} %)`;
+      status.textContent = `${s} / ${maxSamples} (${pct} %)`;
 
       if (s < maxSamples) requestAnimationFrame(sample);
-      else status.textContent += ' ✓';
-    }
+      else { status.textContent += ' ✓'; cleanup(); }
+    };
     sample();
   }
 
@@ -195,6 +254,15 @@ export class SidebarProject {
     });
 
     return valid;
+  }
+
+  applyRenderSettings(renderer) {
+    const src = this.editor.renderer.renderer;
+    renderer.toneMapping = src.toneMapping;
+    renderer.toneMappingExposure = src.toneMappingExposure;
+    renderer.outputColorSpace = src.outputColorSpace;
+    renderer.shadowMap.enabled = src.shadowMap.enabled;
+    renderer.shadowMap.type = src.shadowMap.type;
   }
 
   openHdriPopup() {

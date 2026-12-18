@@ -82,6 +82,23 @@ export default class Renderer {
     this.outline.render(scene, camera);
   }
 
+  renderHelpers(camera) {
+    const restore = this.hideActiveCameraHelper();
+    this.renderer.render(this.sceneManager.sceneHelpers, camera);
+    restore();
+  }
+
+  hideActiveCameraHelper() {
+    const camera = this.editor.cameraManager.camera;
+    if (camera.isDefault) return () => {};
+
+    const helper = this.sceneManager.sceneHelpers.children.find((h) => h.camera === camera);
+    if (!helper?.visible) return () => {};
+
+    helper.visible = false;
+    return () => { helper.visible = true; };
+  }
+  
   get hdriUrl() {
     return this._hdriUrl ?? null;
   }
@@ -105,15 +122,19 @@ export default class Renderer {
       (hdrTexture) => {
         if (hdriUrl !== this._hdriUrl) { hdrTexture.dispose(); return; }
 
+        hdrTexture.mapping = THREE.EquirectangularReflectionMapping;
         const envMap = this._pmremGenerator.fromEquirectangular(hdrTexture).texture;
         hdrTexture.dispose();
  
-        const old = this._hdriEnvironment;
+        const oldEnv = this._hdriEnvironment;
+        const oldTex = this._hdriTexture;
         this._hdriEnvironment = envMap;
+        this._hdriTexture = hdrTexture;
         this._hdriLoading = false;
- 
+
         this.signals.hdriEnvironmentLoaded.dispatch(envMap);
-        old?.dispose();
+        oldEnv?.dispose();
+        oldTex?.dispose();
       },
       undefined,
       (err) => {
@@ -122,10 +143,16 @@ export default class Renderer {
       }
     );
   }
+
+  get hdriTexture() {
+    return this._hdriTexture ?? null;
+  }
  
   disposeHDRI() {
     this._hdriEnvironment?.dispose();
     this._hdriEnvironment = null;
+    this._hdriTexture?.dispose();
+    this._hdriTexture = null;
     this._pmremGenerator?.dispose();
     this._pmremGenerator = null;
   }
@@ -139,14 +166,14 @@ export default class Renderer {
     const currentSize = this.renderer.getSize(new THREE.Vector2());
     const originalPixelRatio = this.renderer.getPixelRatio();
 
-    const restoreCamera = this._fitCameraAspect(camera, width / height);
+    const restoreCamera = this.fitCameraAspect(camera, width / height);
 
     this.renderer.setPixelRatio(1);
     this.renderer.setSize(width, height, false);
     this.renderer.clear();
 
     this.viewportShading.render(this.renderer, camera);
-    this.renderer.render(sceneManager.sceneHelpers, camera);
+    this.renderHelpers(camera);
     this.renderer.render(sceneManager.sceneEditorHelpers, camera);
 
     const blob = new Promise((resolve) => {
@@ -160,7 +187,7 @@ export default class Renderer {
     return blob;
   }
 
-  _fitCameraAspect(camera, aspect) {
+  fitCameraAspect(camera, aspect) {
     if (camera.isPerspectiveCamera) {
       const saved = camera.aspect;
       camera.aspect = aspect;

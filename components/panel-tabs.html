@@ -66,15 +66,19 @@
           <option value="realistic">REALISTIC</option>
         </select>
       </li>
+      <li class="setting-option">
+        <span class="label">Overlays</span>
+        <input type="checkbox" id="image-overlays" />
+      </li>
       <li class="setting-option" id="samples-setting">
         <span class="label">Samples</span>
-        <input class="number" id="pathtracerSamples" type="number" min="1" max="10000" step="1" value="16" onclick="this.select()" onkeydown="handleEnter(event, this)" style="width: 150px;" />
+        <input class="number" id="pathtracerSamples" type="number" min="1" max="10000" step="1" value="8" onclick="this.select()" onkeydown="handleEnter(event, this)" style="width: 150px;" />
       </li>
       <li class="setting-option">
         <span class="label">Resolution</span>
-        <input class="number" id="image-width" type="number" min="1" max="10000" step="1" value="1024" onclick="this.select()" onkeydown="handleEnter(event, this)" />
+        <input class="number" id="image-width" type="number" min="1" max="10000" step="1" value="1920" onclick="this.select()" onkeydown="handleEnter(event, this)" />
         <span>&times;</span>
-        <input class="number" id="image-height" type="number" min="1" max="10000" step="1" value="1024" onclick="this.select()" onkeydown="handleEnter(event, this)" />
+        <input class="number" id="image-height" type="number" min="1" max="10000" step="1" value="1080" onclick="this.select()" onkeydown="handleEnter(event, this)" />
       </li>
       <li class="setting-option">
         <span class="label"></span> 
