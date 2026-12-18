@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
-import { HdriThumbnailer } from '../materials/HdriThumbnailer.js';
 import { Outline } from '../core/Outline.js';
 
 export class SidebarProject {
@@ -266,8 +265,6 @@ export class SidebarProject {
   }
 
   openHdriPopup() {
-    this.loadHdriThumbnails();
-
     const r = this.hdriPreview.getBoundingClientRect();
     this.hdriPopup.hidden = false;
     this.hdriPopup.style.top = `${r.bottom + 2}px`;
@@ -290,7 +287,6 @@ export class SidebarProject {
   initHdriUI() {
     document.body.appendChild(this.hdriPopup);
 
-    this.hdriThumbnailer = new HdriThumbnailer({ sphereSize: 192, panoWidth: 640 });
     this.hdriBalls = [...this.hdriPopup.querySelectorAll('.hdri-ball[data-src]')];
 
     const close = () => this.closeHdriPopup();
@@ -329,14 +325,9 @@ export class SidebarProject {
 
     const title = ball?.title ?? url.split('/').pop().replace(/\.(hdr|exr)$/i, '');
     this.hdriPreview.title = this.hdriPreviewImg.alt = title;
-
-    this._hdriPreviewUrl = url;
-    this.hdriThumbnailer.render(url)
-      .then(({ sphere, panorama }) => {
-        if (ball) ball.querySelector('img').src = sphere;
-        if (this._hdriPreviewUrl === url) this.hdriPreviewImg.src = panorama;
-      })
-      .catch((err) => console.error('HDRI thumbnail failed:', url, err));
+    
+    if (ball?.dataset.pano) this.hdriPreviewImg.src = ball.dataset.pano;
+    else this.hdriPreviewImg.removeAttribute('src');
   }
 
   selectHdriBall(ball) {
@@ -344,17 +335,5 @@ export class SidebarProject {
     this.markHdriSelected(ball, url);
     this.config.set('hdriPath', url);
     this.editor.renderer.loadHDRI(url);
-  }
-
-  loadHdriThumbnails() {
-    if (this._hdriThumbsRequested) return;
-    this._hdriThumbsRequested = true;
-
-    const jobs = this.hdriBalls.map((ball) =>
-      this.hdriThumbnailer.render(ball.dataset.src).then(({ sphere }) => {
-        ball.querySelector('img').src = sphere;
-      })
-    );
-    Promise.allSettled(jobs).then(() => this.hdriThumbnailer.dispose());
   }
 }
