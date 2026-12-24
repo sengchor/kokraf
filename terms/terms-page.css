@@ -261,3 +261,20 @@ ul {
 .site-footer a:hover {
   color: #111;
 }
+/* Analytics consent button (Privacy Policy) */
+.consent-button {
+  background: #111;
+  color: #fff;
+  border: none;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.consent-button:hover {
+  background: #000;
+}
